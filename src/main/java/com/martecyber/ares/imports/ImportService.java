@@ -68,6 +68,7 @@ public class ImportService {
     private final DetectionReferenceExtractor referenceExtractor;
     private final DetectionUrlReferenceExtractor urlReferenceExtractor;
     private final DetectionStatusHistoryRepository historyRepo;
+    private final com.martecyber.ares.detections.DetectionRemoteSyncService remoteSync;
     private final ScanImportChangeRepository changeRepo;
     private final ScanImportRecorder scanImportRecorder;
     private final DetectionHttpSampleService detectionHttpSampleService;
@@ -104,7 +105,9 @@ public class ImportService {
                          com.martecyber.ares.findings.FindingScoreTypeRepository scoreTypeRepo,
                          com.martecyber.ares.detections.DetectionScoreRepository detectionScoreRepo,
                          PluginRepository pluginRepo,
-                         @Lazy AsyncImportRunner asyncImportRunner) {
+                         @Lazy AsyncImportRunner asyncImportRunner,
+                         com.martecyber.ares.detections.DetectionRemoteSyncService remoteSync) {
+        this.remoteSync = remoteSync;
         this.asyncImportRunner = asyncImportRunner;
         this.workflowEventDispatcher = workflowEventDispatcher;
         this.scoreTypeRepo = scoreTypeRepo;
@@ -734,10 +737,18 @@ public class ImportService {
 
             OffsetDateTime now = OffsetDateTime.now();
             Map<String, Long> statusIds = loadDetectionStatusIds();
+            Long integrationId = parsed.getIntegrationId();
+            int unmatchedStatusOnly = 0;
             for (ParsedDetection pd : parsed.getDetections()) {
                 Long assetId = pd.getAssetIdentifier() != null ? assetIdByIdentifier.get(pd.getAssetIdentifier()) : null;
                 String hash = computeDedupHash(projectId, assetId, sourceType, pd.getSourceTemplateId(), pd.getTitle());
-                Optional<Detection> existing = detectionRepo.findByProjectIdAndDedupHash(projectId, hash);
+                if (pd.getDedupDiscriminator() != null) hash = sha256(hash + "|" + pd.getDedupDiscriminator());
+                Optional<Detection> existing = findExisting(projectId, sourceType, assetId, integrationId, hash, pd);
+                if (existing.isEmpty() && pd.isStatusOnly()) {
+                    unmatchedStatusOnly++;
+                    continue;
+                }
+                var remote = pd.getRemoteRecord();
                 if (existing.isPresent()) {
                     Detection d = existing.get();
                     String fromStatus = d.getStatus();
@@ -754,15 +765,20 @@ public class ImportService {
                     // should track what the source currently reports on every re-sync, the same
                     // way regardless of which integration produced it — not stay frozen at
                     // whatever the very first import happened to see.
-                    d.setSourceTemplateId(pd.getSourceTemplateId());
-                    d.setTitle(truncate(stripNulBytes(pd.getTitle()), 300));
-                    d.setSeverity(pd.getSeverity());
-                    d.setPriority(com.martecyber.ares.common.PriorityThresholds.fromSeverityName(pd.getSeverity()));
-                    d.setDescription(stripNulBytes(pd.getDescription()));
-                    d.setRawData(stripNulBytes(pd.getRawData()));
+                    if (!pd.isStatusOnly()) {
+                        d.setSourceTemplateId(pd.getSourceTemplateId());
+                        d.setTitle(truncate(stripNulBytes(pd.getTitle()), 300));
+                        d.setSeverity(pd.getSeverity());
+                        d.setPriority(com.martecyber.ares.common.PriorityThresholds.fromSeverityName(pd.getSeverity()));
+                        d.setDescription(stripNulBytes(pd.getDescription()));
+                        d.setRawData(stripNulBytes(pd.getRawData()));
+                    }
                     d.setUpdatedAt(now);
-                    boolean statusChanged = applyStateTransition(d, pd, now, statusIds);
+                    boolean statusChanged = remote == null
+                        ? applyStateTransition(d, pd, now, statusIds)
+                        : applyRemoteStatus(d, integrationId, remote, statusIds);
                     Detection saved = detectionRepo.save(d);
+                    remoteSync.saveRef(saved.getId(), integrationId, sourceType, remote);
                     recordDetectionChange(record.getId(), saved.getId(), "updated", before);
                     if (statusChanged) {
                         recordHistory(saved.getId(), "status_changed", fromStatus, saved.getStatus(), now);
@@ -770,7 +786,7 @@ public class ImportService {
                         recordHistory(saved.getId(), "reseen", null, null, now);
                     }
                     createHttpSampleIfPresent(pd, saved.getId(), sourceType);
-                    refreshDefaultScore(pd, saved.getId());
+                    if (!pd.isStatusOnly()) refreshDefaultScore(pd, saved.getId());
                     result.setDetectionsUpdated(result.getDetectionsUpdated() + 1);
                 } else {
                     Detection d = new Detection();
@@ -779,7 +795,8 @@ public class ImportService {
                     d.setTitle(truncate(stripNulBytes(pd.getTitle()), 300));
                     d.setSeverity(pd.getSeverity());
                     d.setPriority(com.martecyber.ares.common.PriorityThresholds.fromSeverityName(pd.getSeverity()));
-                    d.setStatus(initialStatus(pd));
+                    d.setStatus(remote == null ? initialStatus(pd)
+                        : com.martecyber.ares.detections.DetectionRemoteSyncService.initialStatus(remote.status()));
                     d.setStatusId(statusIds.get(d.getStatus()));
                     d.setDescription(stripNulBytes(pd.getDescription()));
                     d.setRawData(stripNulBytes(pd.getRawData()));
@@ -790,6 +807,7 @@ public class ImportService {
                     d.setUpdatedAt(now);
                     d.setLastSeen(now);
                     Detection saved = detectionRepo.save(d);
+                    remoteSync.saveRef(saved.getId(), integrationId, sourceType, remote);
                     recordDetectionChange(record.getId(), saved.getId(), "created", null);
                     // Default: detected_at asset is the initial "affected" asset, unless the
                     // parser declared a different one (e.g. Burp: detected_at the endpoint,
@@ -808,6 +826,10 @@ public class ImportService {
                     workflowEventDispatcher.onDetectionCreated(saved);
                     result.setDetectionsCreated(result.getDetectionsCreated() + 1);
                 }
+            }
+
+            if (unmatchedStatusOnly > 0) {
+                result.addWarning(unmatchedStatusOnly + " record(s) without full detail matched no existing detection and were skipped");
             }
 
             result.setSuccess(true);
@@ -904,12 +926,57 @@ public class ImportService {
         return byIdentifier.get(identifier);
     }
 
+    /** Finds the detection an incoming record refers to: first by the source's own record id,
+     *  then by dedup hash. */
+    private Optional<Detection> findExisting(Long projectId, String sourceType, Long assetId, Long integrationId,
+                                             String hash, ParsedDetection pd) {
+        var byRef = remoteSync.findDetectionId(projectId, integrationId, pd.getRemoteRecord())
+            .flatMap(detectionRepo::findById);
+        if (byRef.isPresent()) return byRef;
+
+        if (pd.isStatusOnly()) {
+            // No finding-type identifier to hash on: match by asset and title, only if unambiguous.
+            var candidates = detectionRepo.findByProjectIdAndSourceTypeAndAssetIdAndTitle(
+                projectId, sourceType, assetId, truncate(stripNulBytes(pd.getTitle()), 300));
+            return candidates.size() == 1 ? Optional.of(candidates.get(0)) : Optional.empty();
+        }
+
+        var byHash = detectionRepo.findByProjectIdAndDedupHash(projectId, hash);
+        if (byHash.isPresent() || pd.getDedupDiscriminator() == null) return byHash;
+
+        // Detection created before the source sent a discriminator: the first record to claim it
+        // keeps it (and its history), re-keyed to the new hash.
+        var legacy = detectionRepo.findByProjectIdAndDedupHash(projectId,
+                computeDedupHash(projectId, assetId, sourceType, pd.getSourceTemplateId(), pd.getTitle()))
+            .filter(d -> remoteSync.findRef(d.getId(), integrationId).isEmpty());
+        legacy.ifPresent(d -> d.setDedupHash(hash));
+        return legacy;
+    }
+
+    private boolean applyRemoteStatus(Detection d, Long integrationId,
+                                      com.martecyber.ares.detections.RemoteRecord remote,
+                                      Map<String, Long> statusIds) {
+        var lastSeen = remoteSync.findRef(d.getId(), integrationId)
+            .map(com.martecyber.ares.detections.DetectionRemoteRef::getRemoteStatus).orElse(null);
+        var target = com.martecyber.ares.detections.DetectionRemoteSyncService
+            .resolveStatus(d.getStatus(), lastSeen, remote.status());
+        target.ifPresent(status -> {
+            d.setStatus(status);
+            d.setStatusId(statusIds.get(status));
+        });
+        return target.isPresent();
+    }
+
     private String computeDedupHash(Long projectId, Long assetId, String sourceType,
                                      String templateId, String title) {
         String key = projectId + "|" + sourceType + "|" + (assetId != null ? assetId : "null") + "|";
         key += (templateId != null && !templateId.isBlank())
             ? templateId
             : (title != null ? title.trim().toLowerCase() : "");
+        return sha256(key);
+    }
+
+    private String sha256(String key) {
         try {
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] hash = md.digest(key.getBytes(StandardCharsets.UTF_8));

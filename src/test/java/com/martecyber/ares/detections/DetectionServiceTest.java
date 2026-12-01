@@ -121,7 +121,8 @@ class DetectionServiceTest {
         service = new DetectionService(repo, affectedRepo, affectionRepo, findingRepo, scoreTypeRepo,
             findingStatusRepo, findingStatusHistoryRepo, assetRepo, referenceCatalogRepo, referenceService, cveRepo, historyRepo,
             userRepo, tagRepo, tagCatalogRepo, projectRepo, iterationStatsService, orgScope, aqlRegistry,
-            statusRepo, statusTransitionRepo, workflowEventDispatcher, aqlVariableExpander);
+            statusRepo, statusTransitionRepo, workflowEventDispatcher, aqlVariableExpander,
+            mock(org.springframework.context.ApplicationEventPublisher.class));
 
         when(referenceCatalogRepo.findAll()).thenReturn(List.of());
         when(scoreTypeRepo.findAll()).thenReturn(List.of());

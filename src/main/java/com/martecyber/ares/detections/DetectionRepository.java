@@ -88,4 +88,7 @@ public interface DetectionRepository extends JpaRepository<Detection, Long>, Jpa
     @org.springframework.data.jpa.repository.Modifying
     @Query("DELETE FROM Detection d WHERE d.assetId IN :assetIds")
     void deleteByAssetIdIn(@Param("assetIds") java.util.Collection<Long> assetIds);
+
+    java.util.List<Detection> findByProjectIdAndSourceTypeAndAssetIdAndTitle(
+        Long projectId, String sourceType, Long assetId, String title);
 }

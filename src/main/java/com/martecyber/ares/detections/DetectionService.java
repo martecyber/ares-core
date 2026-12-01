@@ -75,6 +75,7 @@ public class DetectionService {
     private jakarta.persistence.EntityManager em;
     private final DetectionStatusRepository statusRepo;
     private final DetectionStatusTransitionRepository statusTransitionRepo;
+    private final org.springframework.context.ApplicationEventPublisher events;
 
     public DetectionService(DetectionRepository repo,
                             DetectionAffectedAssetRepository affectedRepo,
@@ -98,7 +99,9 @@ public class DetectionService {
                             DetectionStatusRepository statusRepo,
                             DetectionStatusTransitionRepository statusTransitionRepo,
                             WorkflowEventDispatcher workflowEventDispatcher,
-                            com.martecyber.ares.aql.compile.AqlVariableExpander aqlVariableExpander) {
+                            com.martecyber.ares.aql.compile.AqlVariableExpander aqlVariableExpander,
+                            org.springframework.context.ApplicationEventPublisher events) {
+        this.events = events;
         this.aqlVariableExpander = aqlVariableExpander;
         this.workflowEventDispatcher = workflowEventDispatcher;
         this.repo = repo;
@@ -666,6 +669,7 @@ public class DetectionService {
             currentUserId(), currentUserName(),
             (note != null && !note.isBlank()) ? note.trim() : null, now);
         workflowEventDispatcher.onDetectionUpdated(saved);
+        events.publishEvent(new DetectionStatusChangedByUserEvent(saved.getId()));
         return get(id);
     }
 
@@ -735,6 +739,7 @@ public class DetectionService {
         Detection saved = repo.save(detection);
         recordHistory(saved.getId(), "status_changed", fromStatus, "affected",
             currentUserId(), currentUserName(), null, now);
+        events.publishEvent(new DetectionStatusChangedByUserEvent(saved.getId()));
         return DetectionDto.from(saved, java.util.Map.of());
     }
 
@@ -830,6 +835,7 @@ public class DetectionService {
             Detection saved = repo.save(d);
             recordHistory(saved.getId(), "status_changed", fromStatus, "affected",
                 currentUserId(), currentUserName(), null, now);
+            events.publishEvent(new DetectionStatusChangedByUserEvent(saved.getId()));
         }
 
         return new EscalationResultDto(findingId, affectionId, detections.size());

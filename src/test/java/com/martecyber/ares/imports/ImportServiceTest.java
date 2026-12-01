@@ -85,6 +85,7 @@ class ImportServiceTest {
     private PluginRepository pluginRepo;
     private AsyncImportRunner asyncImportRunner;
     private ImportService service;
+    private com.martecyber.ares.detections.DetectionRemoteSyncService remoteSync;
 
     private ParseResult parseResult;
     private final Map<String, Long> assetIdSeed = new HashMap<>();
@@ -128,11 +129,13 @@ class ImportServiceTest {
         parseResult = new ParseResult();
         when(parser.parse(any(byte[].class), any(ParseContext.class))).thenAnswer(inv -> parseResult);
 
+        remoteSync = mock(com.martecyber.ares.detections.DetectionRemoteSyncService.class);
         service = new ImportService(importRepo, projectRepo, detectionRepo, detectionAffectedRepo, assetHelper,
             projectAssetRepo, visibilityRepo, sightingService, List.of(parser), classifier, scheduler, scopeRepo,
             referenceExtractor, urlReferenceExtractor, historyRepo, changeRepo, scanImportRecorder,
             detectionHttpSampleService, iterationStatsService, detectionStatusRepo, workflowEventDispatcher,
-            scoreTypeRepo, detectionScoreRepo, pluginRepo, asyncImportRunner);
+            scoreTypeRepo, detectionScoreRepo, pluginRepo, asyncImportRunner,
+            remoteSync);
 
         when(projectRepo.findById(10L)).thenReturn(Optional.of(project(10L, 5L)));
         when(scopeRepo.findByProjectIdOrderByCreatedAtAsc(10L)).thenReturn(List.of());
@@ -818,5 +821,77 @@ class ImportServiceTest {
                 null, null, false, null));
         assertTrue(ex.getMessage().contains("bogus-tool"));
         verifyNoInteractions(asyncImportRunner);
+    }
+
+    // ── Remote records ───────────────────────────────────────────────────────
+
+    private static ParsedDetection remoteDetection(com.martecyber.ares.detections.RemoteStatus status) {
+        ParsedDetection pd = new ParsedDetection("Title", "low", null, null, "tpl", "{}");
+        pd.setRemoteRecord(new com.martecyber.ares.detections.RemoteRecord("ext-1", null, status));
+        return pd;
+    }
+
+    private Detection linkedDetection(String status) {
+        Detection d = new Detection();
+        ReflectionTestUtils.setField(d, "id", 42L);
+        d.setStatus(status);
+        d.setSeverity("high");
+        d.setTitle("Title");
+        when(remoteSync.findDetectionId(eq(10L), eq(7L), any())).thenReturn(Optional.of(42L));
+        when(detectionRepo.findById(42L)).thenReturn(Optional.of(d));
+        return d;
+    }
+
+    private void sync(ParsedDetection pd) {
+        ParseResult parsed = new ParseResult();
+        parsed.setIntegrationId(7L);
+        parsed.addDetection(pd);
+        service.processParseResult(10L, 5L, "tool", parsed);
+    }
+
+    @Test
+    void newDetectionTakesTheRemoteStatusAndIsLinked() {
+        var pd = remoteDetection(com.martecyber.ares.detections.RemoteStatus.IGNORED);
+        sync(pd);
+
+        verify(detectionRepo).save(argThat(d -> "ignored".equals(d.getStatus())));
+        verify(remoteSync).saveRef(anyLong(), eq(7L), eq("tool"), eq(pd.getRemoteRecord()));
+    }
+
+    @Test
+    void statusOnlyRecordChangesStatusWithoutOverwritingTheDetail() {
+        Detection d = linkedDetection("new");
+        var pd = remoteDetection(com.martecyber.ares.detections.RemoteStatus.NOT_AFFECTED);
+        pd.setStatusOnly(true);
+        sync(pd);
+
+        assertEquals("not_affected", d.getStatus());
+        assertEquals("high", d.getSeverity());
+    }
+
+    @Test
+    void statusOnlyRecordMatchingNothingCreatesNothing() {
+        var pd = remoteDetection(com.martecyber.ares.detections.RemoteStatus.NOT_AFFECTED);
+        pd.setStatusOnly(true);
+        sync(pd);
+
+        verify(detectionRepo, never()).save(any(Detection.class));
+    }
+
+    @Test
+    void detectionCreatedBeforeTheDiscriminatorIsReKeyedNotDuplicated() {
+        Detection d = new Detection();
+        ReflectionTestUtils.setField(d, "id", 42L);
+        d.setStatus("new");
+        d.setDedupHash("legacy");
+        // First lookup is the discriminated hash (miss), second the legacy one (hit).
+        when(detectionRepo.findByProjectIdAndDedupHash(eq(10L), anyString()))
+            .thenReturn(Optional.empty(), Optional.of(d));
+        var pd = remoteDetection(com.martecyber.ares.detections.RemoteStatus.ACTIVE);
+        pd.setDedupDiscriminator("port:443");
+        sync(pd);
+
+        assertNotEquals("legacy", d.getDedupHash());
+        verify(detectionRepo).save(d);
     }
 }

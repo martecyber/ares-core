@@ -6,6 +6,8 @@ import com.martecyber.ares.agents.tasks.AgentToolSpec;
 import com.martecyber.ares.agents.tasks.AgentToolSpecRegistry;
 import com.martecyber.ares.detections.DetectionUrlReferenceExtractor;
 import com.martecyber.ares.detections.DetectionUrlReferenceParser;
+import com.martecyber.ares.detections.DetectionRemoteSyncService;
+import com.martecyber.ares.detections.DetectionStatusSyncHandler;
 import com.martecyber.ares.imports.ImportParser;
 import com.martecyber.ares.imports.ImportService;
 import com.martecyber.ares.integrations.IntegrationService;
@@ -158,6 +160,7 @@ public class PluginLoader {
     private final ImportService importService;
     private final AgentToolSpecRegistry agentToolSpecRegistry;
     private final DetectionUrlReferenceExtractor urlReferenceExtractor;
+    private final DetectionRemoteSyncService remoteSyncService;
 
     private final Map<String, LoadedPlugin> loaded = new ConcurrentHashMap<>();
     /** Suffixes every Spring bean name registered below, so replacing a plugin never collides
@@ -200,13 +203,16 @@ public class PluginLoader {
                                  List<ImportParser> importParsers,
                                  List<AgentToolSpec> agentToolSpecs,
                                  List<DetectionUrlReferenceParser> urlReferenceParsers,
+                                 List<DetectionStatusSyncHandler> statusSyncHandlers,
                                  PluginLifecycle lifecycle) {}
 
     public PluginLoader(ConfigurableApplicationContext applicationContext, IntegrationActionRegistry actionRegistry,
                          IntegrationService integrationService, RequestMappingHandlerMapping requestMappingHandlerMapping,
                          JdbcTemplate jdbcTemplate, ImportService importService,
                          AgentToolSpecRegistry agentToolSpecRegistry,
-                         DetectionUrlReferenceExtractor urlReferenceExtractor) {
+                         DetectionUrlReferenceExtractor urlReferenceExtractor,
+                         DetectionRemoteSyncService remoteSyncService) {
+        this.remoteSyncService = remoteSyncService;
         this.applicationContext = applicationContext;
         this.actionRegistry = actionRegistry;
         this.integrationService = integrationService;
@@ -311,6 +317,7 @@ public class PluginLoader {
         for (DetectionUrlReferenceParser parser : lp.urlReferenceParsers()) {
             urlReferenceExtractor.registerParser(parser);
         }
+        lp.statusSyncHandlers().forEach(remoteSyncService::registerHandler);
         for (AgentToolSpec spec : lp.agentToolSpecs()) {
             byte[] builderBytes = null;
             if (spec.customBuilder() != null) {
@@ -344,6 +351,7 @@ public class PluginLoader {
         for (DetectionUrlReferenceParser parser : lp.urlReferenceParsers()) {
             urlReferenceExtractor.unregisterParser(parser);
         }
+        lp.statusSyncHandlers().forEach(remoteSyncService::unregisterHandler);
         for (AgentToolSpec spec : lp.agentToolSpecs()) {
             agentToolSpecRegistry.unregister(spec);
         }
@@ -482,6 +490,18 @@ public class PluginLoader {
                     pluginId, parserClass.getName(), bean.getToolId());
             }
 
+            // Optional write-back of detection status changes to the source tool.
+            List<DetectionStatusSyncHandler> statusSyncHandlers = new ArrayList<>();
+            for (String className : classLoader.readOwnServiceFile(DetectionStatusSyncHandler.class.getName())) {
+                @SuppressWarnings("unchecked")
+                Class<? extends DetectionStatusSyncHandler> handlerClass =
+                    (Class<? extends DetectionStatusSyncHandler>) Class.forName(className, false, classLoader);
+                DetectionStatusSyncHandler bean = beanFactory.createBean(handlerClass);
+                registerSingleton(pluginId, generation, handlerClass, bean);
+                statusSyncHandlers.add(bean);
+                log.info("Plugin '{}': registered status sync handler for '{}'", pluginId, bean.sourceType());
+            }
+
             // 2c) A fourth core-defined SPI, but pure data — no META-INF/services, no
             // createBean(): agent-executed tools declare themselves via a plain agent-tools.json
             // resource at the JAR root (always a JSON array, even for a plugin with exactly one
@@ -551,11 +571,12 @@ public class PluginLoader {
 
             if (handlers.isEmpty() && clients.isEmpty() && ownRegistries.isEmpty() && componentCount == 0
                     && contributions.isEmpty() && controllerMappings.isEmpty() && importParsers.isEmpty()
-                    && agentToolSpecs.isEmpty() && urlReferenceParsers.isEmpty()) {
+                    && agentToolSpecs.isEmpty() && urlReferenceParsers.isEmpty() && statusSyncHandlers.isEmpty()) {
                 log.warn("Plugin '{}': JAR loaded but declares no known META-INF/services entries", pluginId);
             }
             return new LoadedPlugin(classLoader, handlers, clients, manifest.providesExtensionPoints(),
-                ownRegistries, contributions, controllerMappings, importParsers, agentToolSpecs, urlReferenceParsers, lifecycle);
+                ownRegistries, contributions, controllerMappings, importParsers, agentToolSpecs, urlReferenceParsers,
+                statusSyncHandlers, lifecycle);
         } catch (Exception e) {
             throw new IllegalStateException("Failed to load plugin '" + pluginId + "': " + e.getMessage(), e);
         } finally {
