@@ -83,7 +83,8 @@ public class ScanImportRollbackService {
         // Multiple change rows can exist for the same detection within this one import (e.g. a
         // duplicate entry re-processed in the same file) — only the EARLIEST snapshot reflects
         // the true pre-import state, so group by entity and use that one.
-        Set<Long> revertedDetectionIds = new HashSet<>();
+        // Detection id → asset it is being moved off, so the preview doesn't count it against that asset */
+        Map<Long, Long> movedBack = new HashMap<>();
         for (var group : groupByEntity(pending, "detection", "updated").entrySet()) {
             Long detectionId = group.getKey();
             List<ScanImportChange> rows = group.getValue(); // ascending by id — first is earliest
@@ -98,6 +99,10 @@ public class ScanImportRollbackService {
             if (d == null) { markReverted(rows, dryRun); continue; } // already gone — nothing to revert
             try {
                 Map<?, ?> prev = objectMapper.readValue(earliest.getPrevValues(), Map.class);
+                if (prev.get("assetId") instanceof Number previous && d.getAssetId() != null
+                        && previous.longValue() != d.getAssetId()) {
+                    movedBack.put(detectionId, d.getAssetId());
+                }
                 if (!dryRun) {
                     Object occ = prev.get("occurrenceCount");
                     d.setOccurrenceCount(occ != null ? ((Number) occ).intValue() : d.getOccurrenceCount());
@@ -108,6 +113,14 @@ public class ScanImportRollbackService {
                         d.setStatus((String) status);
                         detectionStatusRepo.findByName((String) status)
                             .ifPresent(s -> d.setStatusId(s.getId()));
+                    }
+                    // Only present in snapshots taken since findings are split by port.
+                    if (prev.containsKey("assetId")) {
+                        Object assetId = prev.get("assetId");
+                        d.setAssetId(assetId != null ? ((Number) assetId).longValue() : null);
+                        d.setDedupDiscriminator((String) prev.get("dedupDiscriminator"));
+                        d.setSourceAcceptance((String) prev.get("sourceAcceptance"));
+                        d.setLastSeenReported(Boolean.TRUE.equals(prev.get("lastSeenReported")));
                     }
                     d.setUpdatedAt(OffsetDateTime.now());
                     detectionRepo.save(d);
@@ -194,7 +207,7 @@ public class ScanImportRollbackService {
                 continue;
             }
             List<Long> stillPointing = detectionRepo.findIdsByAssetId(assetId).stream()
-                .filter(id -> !deletedDetectionIds.contains(id))
+                .filter(id -> !deletedDetectionIds.contains(id) && !assetId.equals(movedBack.get(id)))
                 .toList();
             if (!stillPointing.isEmpty()) {
                 blocked.add(new ScanImportRollbackResult.BlockedItem("asset", assetId,

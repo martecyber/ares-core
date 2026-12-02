@@ -53,6 +53,14 @@ public record DetectionDto(
             lastSeen, references, scores, affectedAssets, tags);
     }
 
+    /** For viewers who may see a detection but not what the tool reported verbatim, which can hold
+     *  credentials and other secrets found during the assessment. */
+    public DetectionDto withoutRawData() {
+        return new DetectionDto(id, projectId, assetId, assetCode, assetIdentifier, severity, status,
+            title, description, null, sourceType, sourceTemplateId, occurrenceCount, createdAt, updatedAt,
+            lastSeen, references, scores, affectedAssets, tags);
+    }
+
     public static DetectionDto from(Detection d, java.util.Map<Long, String> scoreTypeNames,
                                     java.util.Map<Long, com.martecyber.ares.assets.Asset> assetMap,
                                     List<AffectedAssetRef> affectedAssets,

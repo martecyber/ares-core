@@ -19,7 +19,6 @@ import com.martecyber.ares.detections.DetectionUrlReferenceExtractor;
 import com.martecyber.ares.detections.DetectionRepository;
 import com.martecyber.ares.detections.DetectionStatusHistory;
 import com.martecyber.ares.detections.DetectionStatusHistoryRepository;
-import com.martecyber.ares.detections.dto.CreateDetectionHttpSampleRequest;
 import com.martecyber.ares.projects.Project;
 import com.martecyber.ares.projects.ProjectRepository;
 import com.martecyber.ares.imports.dto.ScanImportDto;
@@ -520,13 +519,13 @@ public class ImportService {
             // Upsert detections by dedup hash
             OffsetDateTime now = OffsetDateTime.now();
             Map<String, Long> statusIds = loadDetectionStatusIds();
-            for (ParsedDetection pd : parsed.getDetections()) {
-                Long assetId = pd.getAssetIdentifier() != null
-                    ? assetIdByIdentifier.get(pd.getAssetIdentifier()) : null;
+            Set<String> portlessHashes = new java.util.HashSet<>();
+            for (ParsedDetection pd : inMatchingOrder(parsed.getDetections())) {
+                Target target = resolveTarget(projectId, toolId, pd, assetIdByIdentifier);
+                Long assetId = target.detectedAt();
+                String hash = target.hash();
 
-                String hash = computeDedupHash(projectId, assetId, toolId, pd.getSourceTemplateId(), pd.getTitle());
-
-                Optional<Detection> existing = detectionRepo.findByProjectIdAndDedupHash(projectId, hash);
+                Optional<Detection> existing = findExisting(projectId, toolId, target, null, pd, portlessHashes);
                 if (existing.isPresent()) {
                     Detection d = existing.get();
                     String fromStatus = d.getStatus();
@@ -534,8 +533,10 @@ public class ImportService {
                     before.put("occurrenceCount", d.getOccurrenceCount());
                     before.put("lastSeen", d.getLastSeen() != null ? d.getLastSeen().toString() : null);
                     before.put("status", d.getStatus());
+                    snapshotIdentity(d, before);
+                    applyTarget(d, pd, target);
                     d.setOccurrenceCount(d.getOccurrenceCount() + 1);
-                    d.setLastSeen(now);
+                    applyLastSeen(d, pd, now);
                     // Refresh every tool-reported field from the latest scan/sync data on each
                     // re-detection — these aren't analyst-owned (unlike status, which
                     // applyStateTransition below governs on its own terms), so a detection's
@@ -575,9 +576,11 @@ public class ImportService {
                     d.setSourceType(toolId);
                     d.setSourceTemplateId(pd.getSourceTemplateId());
                     d.setDedupHash(hash);
+                    d.setDedupDiscriminator(pd.getDedupDiscriminator());
+                    if (pd.isAccepted()) d.setSourceAcceptance(Detection.ACCEPTANCE_APPLIED);
                     d.setCreatedAt(now);
                     d.setUpdatedAt(now);
-                    d.setLastSeen(now);
+                    initLastSeen(d, pd, now);
                     Detection saved = detectionRepo.save(d);
                     recordDetectionChange(record.getId(), saved.getId(), "created", null);
                     // Default: detected_at asset is the initial "affected" asset, unless the
@@ -739,11 +742,12 @@ public class ImportService {
             Map<String, Long> statusIds = loadDetectionStatusIds();
             Long integrationId = parsed.getIntegrationId();
             int unmatchedStatusOnly = 0;
-            for (ParsedDetection pd : parsed.getDetections()) {
-                Long assetId = pd.getAssetIdentifier() != null ? assetIdByIdentifier.get(pd.getAssetIdentifier()) : null;
-                String hash = computeDedupHash(projectId, assetId, sourceType, pd.getSourceTemplateId(), pd.getTitle());
-                if (pd.getDedupDiscriminator() != null) hash = sha256(hash + "|" + pd.getDedupDiscriminator());
-                Optional<Detection> existing = findExisting(projectId, sourceType, assetId, integrationId, hash, pd);
+            Set<String> portlessHashes = new java.util.HashSet<>();
+            for (ParsedDetection pd : inMatchingOrder(parsed.getDetections())) {
+                Target target = resolveTarget(projectId, sourceType, pd, assetIdByIdentifier);
+                Long assetId = target.detectedAt();
+                String hash = target.hash();
+                Optional<Detection> existing = findExisting(projectId, sourceType, target, integrationId, pd, portlessHashes);
                 if (existing.isEmpty() && pd.isStatusOnly()) {
                     unmatchedStatusOnly++;
                     continue;
@@ -756,8 +760,10 @@ public class ImportService {
                     before.put("occurrenceCount", d.getOccurrenceCount());
                     before.put("lastSeen", d.getLastSeen() != null ? d.getLastSeen().toString() : null);
                     before.put("status", d.getStatus());
+                    snapshotIdentity(d, before);
+                    applyTarget(d, pd, target);
                     d.setOccurrenceCount(d.getOccurrenceCount() + 1);
-                    d.setLastSeen(now);
+                    applyLastSeen(d, pd, now);
                     // Refresh every tool-reported field from the latest scan/sync data on each
                     // re-detection — these aren't analyst-owned (unlike status, which
                     // applyStateTransition below governs on its own terms), so a detection's
@@ -803,9 +809,11 @@ public class ImportService {
                     d.setSourceType(sourceType);
                     d.setSourceTemplateId(pd.getSourceTemplateId());
                     d.setDedupHash(hash);
+                    d.setDedupDiscriminator(pd.getDedupDiscriminator());
+                    if (pd.isAccepted()) d.setSourceAcceptance(Detection.ACCEPTANCE_APPLIED);
                     d.setCreatedAt(now);
                     d.setUpdatedAt(now);
-                    d.setLastSeen(now);
+                    initLastSeen(d, pd, now);
                     Detection saved = detectionRepo.save(d);
                     remoteSync.saveRef(saved.getId(), integrationId, sourceType, remote);
                     recordDetectionChange(record.getId(), saved.getId(), "created", null);
@@ -869,6 +877,7 @@ public class ImportService {
      * fixed → "fixed"  |  open/reopened/unknown → "new"
      */
     private static String initialStatus(ParsedDetection pd) {
+        if (pd.isAccepted()) return "ignored";
         return pd.isFixed() ? "fixed" : "new";
     }
 
@@ -876,6 +885,8 @@ public class ImportService {
      * Applies tool-driven status transitions to an existing detection.
      *
      * Rules:
+     *   accepted in the source (newly) + current ∈ {new, reopened, affected, fixed} → ignored
+     *   acceptance withdrawn, when it is why the detection is ignored → reopened, or fixed
      *   fixed   + current ∈ {new, reopened, affected}    → fixed
      *   active  + current = "fixed"                      → reopened
      *   All user-set statuses (not_affected, ignored) and research states (under_investigation)
@@ -884,22 +895,76 @@ public class ImportService {
      */
     private static boolean applyStateTransition(Detection d, ParsedDetection pd, OffsetDateTime now, Map<String, Long> statusIds) {
         String cur = d.getStatus();
+
+        if (pd.isAccepted()) {
+            // Only the change matters: if someone reopens it here afterwards, that stands.
+            if (d.getSourceAcceptance() != null) return false;
+            boolean apply = "new".equals(cur) || "reopened".equals(cur) || "affected".equals(cur) || "fixed".equals(cur);
+            d.setSourceAcceptance(apply ? Detection.ACCEPTANCE_APPLIED : Detection.ACCEPTANCE_SEEN);
+            if (apply) transition(d, "ignored", now, statusIds);
+            return apply;
+        }
+        boolean acceptanceWithdrawn = Detection.ACCEPTANCE_APPLIED.equals(d.getSourceAcceptance()) && "ignored".equals(cur);
+        d.setSourceAcceptance(null);
+        if (acceptanceWithdrawn) {
+            transition(d, pd.isFixed() ? "fixed" : "reopened", now, statusIds);
+            return true;
+        }
+
         if (USER_CLOSED.contains(cur)) return false;
 
         if (pd.isFixed()) {
             if ("new".equals(cur) || "reopened".equals(cur) || "affected".equals(cur)) {
-                d.setStatus("fixed");
-                d.setStatusId(statusIds.get("fixed"));
-                d.setUpdatedAt(now);
+                transition(d, "fixed", now, statusIds);
                 return true;
             }
         } else if (pd.isActive() && "fixed".equals(cur)) {
-            d.setStatus("reopened");
-            d.setStatusId(statusIds.get("reopened"));
-            d.setUpdatedAt(now);
+            transition(d, "reopened", now, statusIds);
             return true;
         }
         return false;
+    }
+
+    private static void transition(Detection d, String status, OffsetDateTime now, Map<String, Long> statusIds) {
+        d.setStatus(status);
+        d.setStatusId(statusIds.get(status));
+        d.setUpdatedAt(now);
+    }
+
+    /**
+     * Last detection is the source's date. The first one reported replaces whatever was there
+     * (an import time); after that it only moves forward, so loading an older report doesn't
+     * rewind it. Without a date from the source, import time stands in only while it has never
+     * reported one and the record shows the finding as still present.
+     */
+    private static void applyLastSeen(Detection d, ParsedDetection pd, OffsetDateTime now) {
+        OffsetDateTime reported = reportedLastSeen(pd, now);
+        if (reported != null) {
+            if (!d.isLastSeenReported() || d.getLastSeen() == null || reported.isAfter(d.getLastSeen())) {
+                d.setLastSeen(reported);
+            }
+            d.setLastSeenReported(true);
+        } else if (!d.isLastSeenReported() && isStillPresent(pd)) {
+            d.setLastSeen(now);
+        }
+    }
+
+    private static void initLastSeen(Detection d, ParsedDetection pd, OffsetDateTime now) {
+        OffsetDateTime reported = reportedLastSeen(pd, now);
+        d.setLastSeen(reported != null ? reported : now);
+        d.setLastSeenReported(reported != null);
+    }
+
+    /** A date in the future can only be a clock or time-zone error. */
+    private static OffsetDateTime reportedLastSeen(ParsedDetection pd, OffsetDateTime now) {
+        OffsetDateTime reported = pd.getLastSeen();
+        return reported != null && reported.isAfter(now) ? now : reported;
+    }
+
+    private static boolean isStillPresent(ParsedDetection pd) {
+        if (pd.isStatusOnly() || pd.isFixed()) return false;
+        var remote = pd.getRemoteRecord();
+        return remote == null || remote.status() == com.martecyber.ares.detections.RemoteStatus.ACTIVE;
     }
 
     /** Composite key so two ParsedAssets that legitimately share an identifier string but
@@ -926,31 +991,87 @@ public class ImportService {
         return byIdentifier.get(identifier);
     }
 
+    /** Where an incoming record points: the asset it was detected at, the asset its identity is
+     *  anchored to (usually the same), and the resulting dedup hash. */
+    private record Target(Long detectedAt, Long identity, String hash) {}
+
+    private Target resolveTarget(Long projectId, String sourceType, ParsedDetection pd,
+                                 Map<String, Long> assetIdByIdentifier) {
+        Long detectedAt = pd.getAssetIdentifier() != null ? assetIdByIdentifier.get(pd.getAssetIdentifier()) : null;
+        Long identity = detectedAt;
+        if (pd.getIdentityAssetIdentifier() != null) {
+            identity = assetIdByIdentifier.get(pd.getIdentityAssetIdentifier());
+            if (detectedAt == null) detectedAt = identity;
+        }
+        String hash = computeDedupHash(projectId, identity, sourceType, pd.getSourceTemplateId(), pd.getTitle());
+        if (pd.getDedupDiscriminator() != null) hash = sha256(hash + "|" + pd.getDedupDiscriminator());
+        return new Target(detectedAt, identity, hash);
+    }
+
+    /**
+     * Decides which port takes over a detection imported before findings were split by port:
+     * records without a port go first (the old detection is theirs), then those still present
+     * before the fixed ones, in a stable order. Other records keep the order they came in.
+     */
+    private static List<ParsedDetection> inMatchingOrder(List<ParsedDetection> detections) {
+        var order = java.util.Comparator
+            .<ParsedDetection, Boolean>comparing(pd -> pd.getDedupDiscriminator() != null)
+            .thenComparing(pd -> pd.getIdentityAssetIdentifier() != null && pd.isFixed())
+            .thenComparing(pd -> pd.getIdentityAssetIdentifier() != null ? pd.getAssetIdentifier() : "");
+        return detections.stream().sorted(order).toList();
+    }
+
     /** Finds the detection an incoming record refers to: first by the source's own record id,
      *  then by dedup hash. */
-    private Optional<Detection> findExisting(Long projectId, String sourceType, Long assetId, Long integrationId,
-                                             String hash, ParsedDetection pd) {
+    private Optional<Detection> findExisting(Long projectId, String sourceType, Target target, Long integrationId,
+                                             ParsedDetection pd, Set<String> portlessHashes) {
+        if (pd.getDedupDiscriminator() == null) portlessHashes.add(target.hash());
         var byRef = remoteSync.findDetectionId(projectId, integrationId, pd.getRemoteRecord())
             .flatMap(detectionRepo::findById);
         if (byRef.isPresent()) return byRef;
 
         if (pd.isStatusOnly()) {
-            // No finding-type identifier to hash on: match by asset and title, only if unambiguous.
+            // No finding-type identifier to hash on: match by asset, title and discriminator,
+            // only if unambiguous.
             var candidates = detectionRepo.findByProjectIdAndSourceTypeAndAssetIdAndTitle(
-                projectId, sourceType, assetId, truncate(stripNulBytes(pd.getTitle()), 300));
+                    projectId, sourceType, target.detectedAt(), truncate(stripNulBytes(pd.getTitle()), 300))
+                .stream()
+                .filter(d -> java.util.Objects.equals(d.getDedupDiscriminator(), pd.getDedupDiscriminator()))
+                .toList();
             return candidates.size() == 1 ? Optional.of(candidates.get(0)) : Optional.empty();
         }
 
-        var byHash = detectionRepo.findByProjectIdAndDedupHash(projectId, hash);
+        var byHash = detectionRepo.findByProjectIdAndDedupHash(projectId, target.hash());
         if (byHash.isPresent() || pd.getDedupDiscriminator() == null) return byHash;
 
-        // Detection created before the source sent a discriminator: the first record to claim it
-        // keeps it (and its history), re-keyed to the new hash.
-        var legacy = detectionRepo.findByProjectIdAndDedupHash(projectId,
-                computeDedupHash(projectId, assetId, sourceType, pd.getSourceTemplateId(), pd.getTitle()))
+        // Detection created before the source told these findings apart: the first record to
+        // claim it keeps it (with its status and history), re-keyed to the new hash.
+        String legacyHash = computeDedupHash(projectId, target.identity(), sourceType,
+            pd.getSourceTemplateId(), pd.getTitle());
+        // A record without a port in this same batch owns that detection.
+        if (portlessHashes.contains(legacyHash)) return Optional.empty();
+        var legacy = detectionRepo.findByProjectIdAndDedupHash(projectId, legacyHash)
             .filter(d -> remoteSync.findRef(d.getId(), integrationId).isEmpty());
-        legacy.ifPresent(d -> d.setDedupHash(hash));
+        legacy.ifPresent(d -> d.setDedupHash(target.hash()));
         return legacy;
+    }
+
+    /** Brings an existing detection up to the record's port identity. A detection already linked
+     *  to a finding keeps its detected asset, which the finding's own links are built on. */
+    private void applyTarget(Detection d, ParsedDetection pd, Target target) {
+        if (pd.getDedupDiscriminator() != null) d.setDedupDiscriminator(pd.getDedupDiscriminator());
+        if (pd.getIdentityAssetIdentifier() == null || target.detectedAt() == null
+                || target.detectedAt().equals(d.getAssetId())) return;
+        if (!detectionRepo.isLinkedToAffection(d.getId())) d.setAssetId(target.detectedAt());
+    }
+
+    /** Adds what {@link ScanImportRollbackService} needs to undo {@link #applyTarget} and the
+     *  acceptance tracking. The dedup hash isn't restored: the next sync matches the new one. */
+    private static void snapshotIdentity(Detection d, Map<String, Object> before) {
+        before.put("lastSeenReported", d.isLastSeenReported());
+        before.put("assetId", d.getAssetId());
+        before.put("dedupDiscriminator", d.getDedupDiscriminator());
+        before.put("sourceAcceptance", d.getSourceAcceptance());
     }
 
     private boolean applyRemoteStatus(Detection d, Long integrationId,
@@ -1012,19 +1133,17 @@ public class ImportService {
         return detectedAtAssetId;
     }
 
-    /** Stores the parser-captured raw request/response (e.g. Burp's per-issue proof-of-concept
-     *  capture) as a DetectionHttpSample, so it's associated with the specific detection it
-     *  belongs to. No-op when the parser didn't capture anything for this finding. */
+    /** Stores the request/response pairs the parser captured on the detection they belong to. */
     private void createHttpSampleIfPresent(ParsedDetection pd, Long detectionId, String label) {
-        String request = pd.getRequestContent();
-        String response = pd.getResponseContent();
-        if ((request == null || request.isBlank()) && (response == null || response.isBlank())) return;
-        try {
-            detectionHttpSampleService.create(detectionId, new CreateDetectionHttpSampleRequest(
-                label, stripNulBytes(request), stripNulBytes(response), null));
-        } catch (Exception e) {
-            log.warn("Failed to store HTTP sample for detection {}: {}", detectionId, e.getMessage());
+        storeHttpSample(detectionId, label, pd.getRequestContent(), pd.getResponseContent());
+        for (ParsedDetection.HttpExchange exchange : pd.getAdditionalExchanges()) {
+            storeHttpSample(detectionId, label, exchange.request(), exchange.response());
         }
+    }
+
+    private void storeHttpSample(Long detectionId, String label, String request, String response) {
+        if ((request == null || request.isBlank()) && (response == null || response.isBlank())) return;
+        detectionHttpSampleService.storeImported(detectionId, label, stripNulBytes(request), stripNulBytes(response));
     }
 
     /** Strip \u0000 (actual null byte) and its JSON-escaped text form that PG rejects in text/jsonb. */

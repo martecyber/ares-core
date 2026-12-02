@@ -62,6 +62,16 @@ public class Detection {
     @Column(name = "dedup_hash", length = 64)
     private String dedupHash;
 
+    @Column(name = "dedup_discriminator", length = 100)
+    private String dedupDiscriminator;
+
+    /** See V217: null, {@link #ACCEPTANCE_APPLIED} or {@link #ACCEPTANCE_SEEN}. */
+    @Column(name = "source_acceptance", length = 10)
+    private String sourceAcceptance;
+
+    public static final String ACCEPTANCE_APPLIED = "applied";
+    public static final String ACCEPTANCE_SEEN = "seen";
+
     @Column(name = "occurrence_count", nullable = false)
     private int occurrenceCount = 1;
 
@@ -73,6 +83,10 @@ public class Detection {
 
     @Column(name = "last_seen")
     private OffsetDateTime lastSeen;
+
+    /** True once {@link #lastSeen} comes from the source tool rather than from import time. */
+    @Column(name = "last_seen_reported", nullable = false)
+    private boolean lastSeenReported;
 
     @ManyToMany(fetch = FetchType.LAZY)
     @JoinTable(
@@ -94,6 +108,17 @@ public class Detection {
 
     public Long getAssetId() { return assetId; }
     public void setAssetId(Long assetId) { this.assetId = assetId; }
+
+    public String getDedupDiscriminator() { return dedupDiscriminator; }
+    public void setDedupDiscriminator(String dedupDiscriminator) { this.dedupDiscriminator = dedupDiscriminator; }
+
+    public String getSourceAcceptance() { return sourceAcceptance; }
+    public void setSourceAcceptance(String sourceAcceptance) { this.sourceAcceptance = sourceAcceptance; }
+
+    /** A person set the status, so the source dropping its acceptance must no longer undo it. */
+    public void claimStatusFromSource() {
+        if (sourceAcceptance != null) sourceAcceptance = ACCEPTANCE_SEEN;
+    }
 
     public String getSeverity() { return severity; }
     public void setSeverity(String severity) { this.severity = severity; }
@@ -136,6 +161,9 @@ public class Detection {
 
     public OffsetDateTime getLastSeen() { return lastSeen; }
     public void setLastSeen(OffsetDateTime lastSeen) { this.lastSeen = lastSeen; }
+
+    public boolean isLastSeenReported() { return lastSeenReported; }
+    public void setLastSeenReported(boolean lastSeenReported) { this.lastSeenReported = lastSeenReported; }
 
     public java.util.Set<com.martecyber.ares.references.ReferenceEntry> getReferences() { return references; }
     public java.util.List<DetectionScore> getScores() { return scores; }

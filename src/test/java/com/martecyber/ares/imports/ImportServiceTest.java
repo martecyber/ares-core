@@ -538,7 +538,7 @@ class ImportServiceTest {
 
         service.runImport(10L, "nmap", "default", "f.xml", CONTENT, null, null, false);
 
-        verify(detectionHttpSampleService).create(anyLong(), any());
+        verify(detectionHttpSampleService).storeImported(any(), eq("nmap"), eq("GET / HTTP/1.1"), eq("HTTP/1.1 200 OK"));
     }
 
     @Test
@@ -893,5 +893,22 @@ class ImportServiceTest {
 
         assertNotEquals("legacy", d.getDedupHash());
         verify(detectionRepo).save(d);
+    }
+
+    @Test
+    void statusOnlyRecordNeverMatchesTheSameFindingOnAnotherPort() {
+        Detection other = new Detection();
+        ReflectionTestUtils.setField(other, "id", 42L);
+        other.setStatus("new");
+        other.setDedupDiscriminator("port:443");
+        when(detectionRepo.findByProjectIdAndSourceTypeAndAssetIdAndTitle(any(), any(), any(), any()))
+            .thenReturn(java.util.List.of(other));
+        var pd = remoteDetection(com.martecyber.ares.detections.RemoteStatus.NOT_AFFECTED);
+        pd.setDedupDiscriminator("port:8443");
+        pd.setStatusOnly(true);
+        sync(pd);
+
+        assertEquals("new", other.getStatus());
+        verify(detectionRepo, never()).save(any(Detection.class));
     }
 }

@@ -137,6 +137,11 @@ public class DetectionService {
             .anyMatch(a -> "ROLE_CLIENT_USER".equals(a.getAuthority()) || "ROLE_CLIENT_ADMIN".equals(a.getAuthority()));
     }
 
+    /** Raw data is for the assessment team only: clients who may see detections never get it. */
+    private static DetectionDto forViewer(DetectionDto dto) {
+        return isClientUser(currentAuth()) ? dto.withoutRawData() : dto;
+    }
+
     /** Detections are only visible to clients when the project has explicitly opted in
      *  (Project.clientsCanViewDetections, set from the project's edit dialog by MSSP staff). */
     private void assertClientDetectionAccess(Authentication auth, Long projectId) {
@@ -398,9 +403,9 @@ public class DetectionService {
         java.util.Map<Long, String> catalogCodes = loadCatalogCodes();
         java.util.Map<String, DetectionDto.CvePriority> cvePriorities = loadCvePriorities(detPage.getContent(), catalogCodes);
         java.util.Map<Long, java.util.List<TagDto>> tagsByDet = loadTagsByDetectionIds(detectionIds);
-        return detPage.map(d -> DetectionDto.from(d, java.util.Map.of(), assetMap,
+        return detPage.map(d -> forViewer(DetectionDto.from(d, java.util.Map.of(), assetMap,
                 affectedByDet.getOrDefault(d.getId(), java.util.List.of()), catalogCodes, cvePriorities)
-            .withTags(tagsByDet.getOrDefault(d.getId(), java.util.List.of())));
+            .withTags(tagsByDet.getOrDefault(d.getId(), java.util.List.of()))));
     }
 
     private java.util.Map<Long, java.util.List<TagDto>> loadTagsByDetectionIds(java.util.List<Long> detectionIds) {
@@ -483,7 +488,8 @@ public class DetectionService {
             .map(row -> new TagDto(row.getId(), null, row.getName(), row.getColor())).toList();
         var catalogCodes = loadCatalogCodes();
         var cvePriorities = loadCvePriorities(java.util.List.of(d), catalogCodes);
-        return DetectionDto.from(d, scoreTypeNames, assetMap, affectedRefs, catalogCodes, cvePriorities).withTags(tags);
+        return forViewer(DetectionDto.from(d, scoreTypeNames, assetMap, affectedRefs, catalogCodes, cvePriorities)
+            .withTags(tags));
     }
 
     /** Assigns an existing tag to a detection — a platform tag (no organization of its own) or a
@@ -663,6 +669,7 @@ public class DetectionService {
         OffsetDateTime now = OffsetDateTime.now();
         d.setStatus(resolvedNewStatus.getName());
         d.setStatusId(resolvedNewStatus.getId());
+        d.claimStatusFromSource();
         d.setUpdatedAt(now);
         Detection saved = repo.save(d);
         recordHistory(saved.getId(), "status_changed", fromStatus, newStatus,
@@ -734,6 +741,7 @@ public class DetectionService {
         String fromStatus = detection.getStatus();
         DetectionStatus affectedStatus = resolveStatus("affected");
         detection.setStatus(affectedStatus.getName());
+        detection.claimStatusFromSource();
         detection.setStatusId(affectedStatus.getId());
         detection.setUpdatedAt(now);
         Detection saved = repo.save(detection);
@@ -830,6 +838,7 @@ public class DetectionService {
         for (Detection d : detections) {
             String fromStatus = d.getStatus();
             d.setStatus(affectedStatus.getName());
+            d.claimStatusFromSource();
             d.setStatusId(affectedStatus.getId());
             d.setUpdatedAt(now);
             Detection saved = repo.save(d);

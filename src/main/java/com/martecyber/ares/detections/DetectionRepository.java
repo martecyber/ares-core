@@ -48,7 +48,9 @@ public interface DetectionRepository extends JpaRepository<Detection, Long>, Jpa
            WHERE
            (:projectId IS NULL OR d.projectId = :projectId) AND
            (:orgIds IS NULL OR p.organizationId IN :orgIds) AND
-           (:noAssetFilter = true OR d.assetId IN :assetIds) AND
+           (:noAssetFilter = true OR d.assetId IN :assetIds
+               OR EXISTS (SELECT 1 FROM com.martecyber.ares.detections.DetectionAffectedAsset a
+                          WHERE a.detectionId = d.id AND a.assetId IN :assetIds)) AND
            (:noSeverityFilter = true OR d.severity IN :severities) AND
            (:noStatusFilter = true OR d.status IN :statuses) AND
            (:noSourceFilter = true OR d.sourceType IN :sources) AND
@@ -69,6 +71,10 @@ public interface DetectionRepository extends JpaRepository<Detection, Long>, Jpa
                            @Param("q") String q,
                            @Param("qLike") String qLike,
                            Pageable pageable);
+
+    @Query(value = "SELECT EXISTS (SELECT 1 FROM ares.affection_detection WHERE detection_id = :detectionId)",
+           nativeQuery = true)
+    boolean isLinkedToAffection(@Param("detectionId") Long detectionId);
 
     @Query("SELECT DISTINCT d.sourceType FROM Detection d WHERE d.projectId = :engId AND d.sourceType IS NOT NULL")
     java.util.List<String> findDistinctSources(@Param("engId") Long engId);

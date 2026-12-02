@@ -451,6 +451,41 @@ class DetectionServiceTest {
         assertThrows(AccessDeniedException.class, () -> service.get(1L));
     }
 
+    @Test
+    void rawDataReachesTheTeamButNeverAClient() {
+        Detection d = detection(1L, 10L, "new");
+        d.setRawData("{\"secret\":\"x\"}");
+        when(repo.findByIdWithReferences(1L)).thenReturn(Optional.of(d));
+        when(projectRepo.findById(10L)).thenReturn(Optional.of(project(10L, true)));
+
+        for (String role : List.of("ROLE_MSSP_ADMIN", "ROLE_MSSP_OPERATOR")) {
+            setAuth("1", role);
+            assertEquals(d.getRawData(), service.get(1L).rawData(), role);
+        }
+        for (String role : List.of("ROLE_CLIENT_USER", "ROLE_CLIENT_ADMIN")) {
+            setAuth("9", role);
+            DetectionDto dto = service.get(1L);
+            assertNull(dto.rawData(), role);
+            assertEquals(d.getTitle(), dto.title());
+        }
+    }
+
+    @Test
+    void listingForAClientCarriesNoRawData() {
+        setAuth("9", "ROLE_CLIENT_USER");
+        mockPlatformAdmin(true);
+        Detection d = detection(1L, 10L, "new");
+        d.setRawData("{\"secret\":\"x\"}");
+        when(repo.filter(any(), any(), anyBoolean(), any(), anyBoolean(), any(), anyBoolean(), any(),
+                anyBoolean(), any(), any(), any(), any()))
+            .thenReturn(new org.springframework.data.domain.PageImpl<>(List.of(d)));
+        when(projectRepo.findById(10L)).thenReturn(Optional.of(project(10L, true)));
+
+        var page = service.list(10L, null, null, null, null, null, null, null, 0, 20);
+
+        assertNull(page.getContent().get(0).rawData());
+    }
+
     // ── listSources / listDetectionAssets ───────────────────────────────────────
 
     @Test

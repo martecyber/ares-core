@@ -51,17 +51,13 @@ public class DetectionHttpSampleService {
             if (!p.isClientsCanViewDetections()) {
                 throw new AccessDeniedException("Detections are not visible to clients for this project");
             }
+            // Like raw data, captured traffic is for the assessment team only.
+            return List.of();
         }
         return repo.findByDetectionId(detectionId).stream().map(DetectionHttpSampleDto::from).toList();
     }
 
-    // REQUIRES_NEW: callers like ImportService create samples as a best-effort side effect of a
-    // much bigger @Transactional import and deliberately swallow failures here so one bad sample
-    // doesn't block the rest of the import — but REQUIRED would still silently mark the *caller's*
-    // transaction rollback-only on any exception (even a caught one), so the whole import would
-    // fail to commit anyway. Running in its own transaction means a failure here rolls back only
-    // this row, exactly like AssetImportHelper.resolveOrCreate does for the same reason.
-    @Transactional(Transactional.TxType.REQUIRES_NEW)
+    @Transactional
     public DetectionHttpSampleDto create(Long detectionId, CreateDetectionHttpSampleRequest req) {
         ensureDetection(detectionId);
         DetectionHttpSample s = new DetectionHttpSample();
@@ -74,6 +70,19 @@ public class DetectionHttpSampleService {
         s.setCreatedAt(now);
         s.setUpdatedAt(now);
         return DetectionHttpSampleDto.from(repo.save(s));
+    }
+
+    /**
+     * Stores what an importer captured, skipping an exchange the detection already has (the same
+     * report loaded again). Joins the import's own transaction: the detection it belongs to may
+     * not be committed yet, so a separate transaction would not find it.
+     */
+    @Transactional
+    public void storeImported(Long detectionId, String label, String request, String response) {
+        boolean known = repo.findByDetectionId(detectionId).stream().anyMatch(s ->
+            java.util.Objects.equals(s.getRequestContent(), request)
+                && java.util.Objects.equals(s.getResponseContent(), response));
+        if (!known) create(detectionId, new CreateDetectionHttpSampleRequest(label, request, response, null));
     }
 
     @Transactional
