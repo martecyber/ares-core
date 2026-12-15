@@ -171,17 +171,32 @@ class DetectionPortIdentityIT {
     }
 
     @Test
-    void aDetectionAlreadyInAFindingKeepsItsDetectedAsset() {
+    void aDetectionAlreadyInAFindingMovesItsAffectionLinksToTheService() {
         sync("10.99.3.1", false, new Finding(443, "open"));
         Long id = detections().get(0).getId();
         Long hostAssetId = detections().get(0).getAssetId();
         detectionService.escalate(id, new com.martecyber.ares.detections.dto.EscalateDetectionRequest(
             "new_finding", null, "Finding", null, projectId, null));
+        Long affectionId = ((Number) em.createNativeQuery(
+            "select affection_id from ares.affection_detection where detection_id = :d")
+            .setParameter("d", id).getSingleResult()).longValue();
+        // The finding says this detection (at the host) affects the host itself.
+        em.createNativeQuery("insert into ares.affection_affects_link (affection_id, detected_asset_id, affects_asset_id)"
+            + " values (:a, :h, :h)").setParameter("a", affectionId).setParameter("h", hostAssetId).executeUpdate();
 
         ImportResult upgraded = sync("10.99.3.1", true, new Finding(443, "open"));
 
         assertEquals(0, upgraded.getDetectionsCreated());
-        assertEquals(hostAssetId, detections().get(0).getAssetId());
+        Long serviceId = detections().get(0).getAssetId();
+        assertEquals("10.99.3.1:443/tcp", assetIdentifier(serviceId));
+        em.clear();
+        assertEquals(List.of(serviceId), em.createNativeQuery(
+            "select asset_id from ares.affection_asset where affection_id = :a and role = 'detected_at'")
+            .setParameter("a", affectionId).getResultList().stream().map(o -> ((Number) o).longValue()).toList());
+        assertEquals(List.of(List.of(serviceId, hostAssetId)), em.createNativeQuery(
+            "select detected_asset_id, affects_asset_id from ares.affection_affects_link where affection_id = :a")
+            .setParameter("a", affectionId).getResultList().stream()
+            .map(o -> { Object[] r = (Object[]) o; return List.of(((Number) r[0]).longValue(), ((Number) r[1]).longValue()); }).toList());
     }
 
     @Test

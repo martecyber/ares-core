@@ -935,6 +935,21 @@ public class ReportGenerationService {
 
     // ── Private helpers ────────────────────────────────────────────────────────
 
+    /**
+     * poi-tl binds {@code @} to pictures only, so {@code {{@fields.slug_doc}}} failed with
+     * "Unsupported picture". Dispatch on the data type: structured rich-text goes to the
+     * document policy, everything else (chart images…) keeps the picture policy.
+     */
+    private static final class PictureOrDocumentRenderPolicy implements com.deepoove.poi.policy.RenderPolicy {
+        private final com.deepoove.poi.policy.RenderPolicy document = new com.deepoove.poi.policy.DocumentRenderPolicy();
+        private final com.deepoove.poi.policy.RenderPolicy picture = new com.deepoove.poi.policy.PictureRenderPolicy();
+        @Override
+        public void render(com.deepoove.poi.template.ElementTemplate eleTemplate, Object data, XWPFTemplate template) {
+            (data instanceof com.deepoove.poi.data.DocumentRenderData ? document : picture)
+                .render(eleTemplate, data, template);
+        }
+    }
+
     /** A named findings section of a report, resolved to entities. */
     private record ReportSection(String variable, String label, List<Finding> findings) {}
 
@@ -1319,6 +1334,7 @@ public class ReportGenerationService {
         // the NEXT row is the template row duplicated per item using [[fieldName]] delimiters.
         LoopRowTableRenderPolicy loopRow = new LoopRowTableRenderPolicy("[", "]", true);
         ConfigureBuilder configureBuilder = Configure.builder()
+            .addPlugin('@', new PictureOrDocumentRenderPolicy())
             .bind("findings",       loopRow)
             .bind("findingsDefault", loopRow)
             .bind("team",           loopRow)

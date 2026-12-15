@@ -1056,13 +1056,24 @@ public class ImportService {
         return legacy;
     }
 
-    /** Brings an existing detection up to the record's port identity. A detection already linked
-     *  to a finding keeps its detected asset, which the finding's own links are built on. */
+    /** Brings an existing detection up to the record's port identity, moving the links of any
+     *  affection it belongs to along with it. */
     private void applyTarget(Detection d, ParsedDetection pd, Target target) {
         if (pd.getDedupDiscriminator() != null) d.setDedupDiscriminator(pd.getDedupDiscriminator());
         if (pd.getIdentityAssetIdentifier() == null || target.detectedAt() == null
                 || target.detectedAt().equals(d.getAssetId())) return;
-        if (!detectionRepo.isLinkedToAffection(d.getId())) d.setAssetId(target.detectedAt());
+        Long oldAssetId = d.getAssetId();
+        boolean linked = detectionRepo.isLinkedToAffection(d.getId());
+        d.setAssetId(target.detectedAt());
+        if (linked && oldAssetId != null) {
+            // The affections this detection belongs to were built on its old asset: carry their
+            // detected_at and per-asset affects links over to the new one.
+            detectionRepo.saveAndFlush(d);
+            detectionRepo.copyDetectedAtLinks(d.getId(), oldAssetId, target.detectedAt());
+            detectionRepo.copyAffectsLinks(d.getId(), oldAssetId, target.detectedAt());
+            detectionRepo.dropOldAffectsLinks(d.getId(), oldAssetId);
+            detectionRepo.dropOldDetectedAtLinks(d.getId(), oldAssetId);
+        }
     }
 
     /** Adds what {@link ScanImportRollbackService} needs to undo {@link #applyTarget} and the

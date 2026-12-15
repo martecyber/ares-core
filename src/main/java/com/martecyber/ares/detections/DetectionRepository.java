@@ -4,6 +4,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.JpaSpecificationExecutor;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -75,6 +76,63 @@ public interface DetectionRepository extends JpaRepository<Detection, Long>, Jpa
     @Query(value = "SELECT EXISTS (SELECT 1 FROM ares.affection_detection WHERE detection_id = :detectionId)",
            nativeQuery = true)
     boolean isLinkedToAffection(@Param("detectionId") Long detectionId);
+
+    // ── Moving a detection to another asset (host → service) ─────────────────────
+    // An affection records where its detections were found (detected_at) and which asset each
+    // of those affects. When a detection is re-pointed, those links follow it; the old
+    // detected_at stays only while another detection of the same affection is still there.
+
+    @Modifying(flushAutomatically = true)
+    @Query(value = """
+        INSERT INTO ares.affection_asset (affection_id, asset_id, role, observed_at, status)
+        SELECT old.affection_id, :newAssetId, 'detected_at', old.observed_at, NULL
+        FROM ares.affection_asset old
+        JOIN ares.affection_detection ad ON ad.affection_id = old.affection_id AND ad.detection_id = :detectionId
+        WHERE old.asset_id = :oldAssetId AND old.role = 'detected_at'
+        ON CONFLICT DO NOTHING
+        """, nativeQuery = true)
+    int copyDetectedAtLinks(@Param("detectionId") Long detectionId,
+                            @Param("oldAssetId") Long oldAssetId, @Param("newAssetId") Long newAssetId);
+
+    @Modifying
+    @Query(value = """
+        INSERT INTO ares.affection_affects_link (affection_id, detected_asset_id, affects_asset_id)
+        SELECT l.affection_id, :newAssetId, l.affects_asset_id
+        FROM ares.affection_affects_link l
+        JOIN ares.affection_detection ad ON ad.affection_id = l.affection_id AND ad.detection_id = :detectionId
+        WHERE l.detected_asset_id = :oldAssetId
+        ON CONFLICT DO NOTHING
+        """, nativeQuery = true)
+    int copyAffectsLinks(@Param("detectionId") Long detectionId,
+                         @Param("oldAssetId") Long oldAssetId, @Param("newAssetId") Long newAssetId);
+
+    /** Drops the old affects links of the affections this detection belongs to, except where
+     *  another detection of that affection is still detected at the old asset. */
+    @Modifying
+    @Query(value = """
+        DELETE FROM ares.affection_affects_link l
+        USING ares.affection_detection ad
+        WHERE ad.detection_id = :detectionId AND l.affection_id = ad.affection_id
+          AND l.detected_asset_id = :oldAssetId
+          AND NOT EXISTS (SELECT 1 FROM ares.affection_detection ad2
+                          JOIN ares.detection d2 ON d2.id = ad2.detection_id
+                          WHERE ad2.affection_id = l.affection_id AND ad2.detection_id <> :detectionId
+                            AND d2.asset_id = :oldAssetId)
+        """, nativeQuery = true)
+    int dropOldAffectsLinks(@Param("detectionId") Long detectionId, @Param("oldAssetId") Long oldAssetId);
+
+    @Modifying
+    @Query(value = """
+        DELETE FROM ares.affection_asset aa
+        USING ares.affection_detection ad
+        WHERE ad.detection_id = :detectionId AND aa.affection_id = ad.affection_id
+          AND aa.asset_id = :oldAssetId AND aa.role = 'detected_at'
+          AND NOT EXISTS (SELECT 1 FROM ares.affection_detection ad2
+                          JOIN ares.detection d2 ON d2.id = ad2.detection_id
+                          WHERE ad2.affection_id = aa.affection_id AND ad2.detection_id <> :detectionId
+                            AND d2.asset_id = :oldAssetId)
+        """, nativeQuery = true)
+    int dropOldDetectedAtLinks(@Param("detectionId") Long detectionId, @Param("oldAssetId") Long oldAssetId);
 
     @Query("SELECT DISTINCT d.sourceType FROM Detection d WHERE d.projectId = :engId AND d.sourceType IS NOT NULL")
     java.util.List<String> findDistinctSources(@Param("engId") Long engId);
