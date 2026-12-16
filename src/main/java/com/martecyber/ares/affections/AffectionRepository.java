@@ -57,4 +57,9 @@ public interface AffectionRepository extends JpaRepository<Affection, Long> {
         WHERE id = :id
         """, nativeQuery = true)
     void recomputeStatus(@Param("id") Long id);
+
+    @org.springframework.data.jpa.repository.Query("SELECT a.code FROM Affection a WHERE a.findingId = :findingId")
+    java.util.List<String> findCodesByFindingId(@org.springframework.data.repository.query.Param("findingId") Long findingId);
+
+    java.util.Optional<Affection> findByCodeIgnoreCase(String code);
 }

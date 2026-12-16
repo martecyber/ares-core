@@ -12,6 +12,9 @@ public record CreateIntegrationRequest(
     /** PLATFORM | ORGANIZATION */
     String scope,
     /** Required if scope=ORGANIZATION. */
+    @com.fasterxml.jackson.annotation.JsonProperty("organization")
+    @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.ORGANIZATION)
+    @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Organization code")
     Long organizationId,
     /** Sensitive key-value pairs (access key, secret, password…). Encrypted before storage. */
     Map<String, String> credentials,

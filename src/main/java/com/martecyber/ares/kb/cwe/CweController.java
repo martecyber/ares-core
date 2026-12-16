@@ -1,5 +1,9 @@
 package com.martecyber.ares.kb.cwe;
 
+import com.martecyber.ares.jobs.JobQueuedResponse;
+import com.martecyber.ares.common.PagedResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.martecyber.ares.common.NotFoundException;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -12,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+@Tag(name = "Knowledge base")
 @RestController
 @RequestMapping("/api/v1/kb/cwe")
 public class CweController {
@@ -22,9 +27,10 @@ public class CweController {
 
     private static final Set<String> CWE_SORT_FIELDS = Set.of("code", "name", "type", "abstraction", "likelihoodOfExploit");
 
+    @Operation(summary = "List cwes", operationId = "listCwes")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public Page<CweEntry> list(
+    public PagedResponse<CweEntryResponse> list(
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "50") int size,
         @RequestParam(required = false) List<String> type,
@@ -40,10 +46,11 @@ public class CweController {
         var pageable = PageRequest.of(page, Math.min(size, 200), Sort.by(dir, col));
         // When aql is present, discrete filter params are ignored rather than merged — same
         // coexistence rule as /api/v1/kb/cve?aql=....
-        if (aql != null && !aql.isBlank()) return service.findByAql(aql, pageable);
-        return service.filter(q, type, abstraction, likelihoodOfExploit, pageable);
+        if (aql != null && !aql.isBlank()) return PagedResponse.of(service.findByAql(aql, pageable), CweEntryResponse::of);
+        return PagedResponse.of(service.filter(q, type, abstraction, likelihoodOfExploit, pageable), CweEntryResponse::of);
     }
 
+    @Operation(summary = "Names (cwe)", operationId = "namesCwe")
     @GetMapping("/names")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public List<CweService.NameDto> names(@RequestParam List<String> ids) {
@@ -51,20 +58,23 @@ public class CweController {
         return service.resolveNames(ids);
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get cwe", operationId = "getCwe")
+    @GetMapping("/{cweId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public CweEntry get(@PathVariable String id) {
-        return service.findById(id).orElseThrow(() -> new NotFoundException("CWE not found: " + id));
+    public CweEntryResponse get(@PathVariable("cweId") String id) {
+        return CweEntryResponse.of(service.findById(id).orElseThrow(() -> new NotFoundException("CWE not found: " + id)));
     }
 
+    @Operation(summary = "Stats (cwe)", operationId = "statsCwe")
     @GetMapping("/stats")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public CweService.SyncStats stats() { return service.stats(); }
 
+    @Operation(summary = "Sync (cwe)", operationId = "syncCwe")
     @PostMapping("/sync")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Map<String, Object>> sync() {
+    public ResponseEntity<JobQueuedResponse> sync() {
         Long jobId = service.triggerSync();
-        return ResponseEntity.accepted().body(Map.of("jobId", jobId, "status", "queued"));
+        return ResponseEntity.accepted().body(new JobQueuedResponse(jobId, "queued"));
     }
 }

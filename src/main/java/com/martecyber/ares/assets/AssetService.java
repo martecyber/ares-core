@@ -495,7 +495,7 @@ public class AssetService {
      */
     public String generateCode(Long organizationId, String type) {
         String slug = orgRepo.findById(organizationId)
-            .map(o -> o.getSlug().toUpperCase())
+            .map(o -> com.martecyber.ares.common.EntityCodes.orgPrefix(o.getSlug()))
             .orElse("ORG");
         String typeCode = AssetType.typeCode(type);
         long n = repo.maxCodeSequenceByOrgAndType(organizationId, type) + 1;

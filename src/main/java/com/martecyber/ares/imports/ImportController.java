@@ -1,5 +1,8 @@
 package com.martecyber.ares.imports;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.martecyber.ares.common.web.ProjectRef;
 import com.martecyber.ares.common.IpValidator;
 import com.martecyber.ares.common.PagedResponse;
 import com.martecyber.ares.imports.dto.ScanImportDto;
@@ -16,8 +19,9 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "Imports")
 @RestController
-@RequestMapping("/api/v1/projects/{engId}/imports")
+@RequestMapping("/api/v1/organizations/{orgSlug}/projects/{projectRef}/imports")
 public class ImportController {
 
     private final ImportService svc;
@@ -30,18 +34,20 @@ public class ImportController {
         this.orgScope = orgScope;
     }
 
+    @Operation(summary = "List imports", operationId = "listImports")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public PagedResponse<ScanImportDto> list(@PathVariable Long engId, Authentication auth,
+    public PagedResponse<ScanImportDto> list(@ProjectRef Long engId, Authentication auth,
                                               @RequestParam(defaultValue = "0") int page,
                                               @RequestParam(defaultValue = "20") int size) {
         orgScope.assertProjectAccess(auth, engId);
         return svc.listForProject(engId, page, size);
     }
 
+    @Operation(summary = "Tools (import)", operationId = "toolsImport")
     @GetMapping("/tools")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<Map<String, Object>> tools() {
+    public List<ImportToolResponse> tools() {
         return svc.listAvailableTools();
     }
 
@@ -53,9 +59,10 @@ public class ImportController {
      * (or the single row once it lands there) for {@code status} flipping to {@code
      * "completed"}/{@code "failed"}.
      */
+    @Operation(summary = "Run (import)", operationId = "runImport")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ScanImportDto run(@PathVariable Long engId,
+    public ScanImportDto run(@ProjectRef Long engId,
                             @RequestParam String tool,
                             @RequestParam(required = false, defaultValue = "default") String format,
                             @RequestParam(value = "sourceIp",   required = false) String sourceIp,
@@ -87,23 +94,26 @@ public class ImportController {
 
     /** Single-row counterpart to {@link #list} — lets a client poll one import's status (e.g.
      *  right after {@link #run}) without paging through the whole list. */
+    @Operation(summary = "Get import", operationId = "getImport")
     @GetMapping("/{importId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ScanImportDto get(@PathVariable Long engId, @PathVariable Long importId, Authentication auth) {
+    public ScanImportDto get(@ProjectRef Long engId, @PathVariable Long importId, Authentication auth) {
         orgScope.assertProjectAccess(auth, engId);
         return svc.getForProject(engId, importId);
     }
 
+    @Operation(summary = "Rollback preview", operationId = "rollbackPreview")
     @GetMapping("/{importId}/rollback-preview")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ScanImportRollbackResult rollbackPreview(@PathVariable Long engId, @PathVariable Long importId, Authentication auth) {
+    public ScanImportRollbackResult rollbackPreview(@ProjectRef Long engId, @PathVariable Long importId, Authentication auth) {
         orgScope.assertProjectAccess(auth, engId);
         return rollbackSvc.preview(engId, importId);
     }
 
+    @Operation(summary = "Rollback (import)", operationId = "rollbackImport")
     @PostMapping("/{importId}/rollback")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ScanImportRollbackResult rollback(@PathVariable Long engId, @PathVariable Long importId, Authentication auth) {
+    public ScanImportRollbackResult rollback(@ProjectRef Long engId, @PathVariable Long importId, Authentication auth) {
         orgScope.assertProjectAccess(auth, engId);
         return rollbackSvc.rollback(engId, importId);
     }

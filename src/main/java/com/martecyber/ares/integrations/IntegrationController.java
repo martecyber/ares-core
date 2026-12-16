@@ -1,5 +1,8 @@
 package com.martecyber.ares.integrations;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.martecyber.ares.common.web.QueryRef;
 import com.martecyber.ares.common.PagedResponse;
 import com.martecyber.ares.integrations.dto.*;
 import com.martecyber.ares.plugins.PluginRepository;
@@ -14,6 +17,7 @@ import org.springframework.web.bind.annotation.*;
 import java.net.URI;
 import java.util.List;
 
+@Tag(name = "Integrations")
 @RestController
 @RequestMapping("/api/v1/integrations")
 public class IntegrationController {
@@ -43,6 +47,7 @@ public class IntegrationController {
      *  (KB sync, Bug Hunting sync, the orphaned {@code shodan-task} connector) don't show up as
      *  something creatable. The Workflow editor's own action catalog keeps calling this endpoint
      *  without the flag, since those shims ARE legitimate choices there. */
+    @Operation(summary = "Types (integration)", operationId = "typesIntegration")
     @GetMapping("/types")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<IntegrationTypeDto> types(@RequestParam(defaultValue = "false") boolean dataSourceOnly) {
@@ -56,10 +61,11 @@ public class IntegrationController {
             .toList();
     }
 
+    @Operation(summary = "List integrations", operationId = "listIntegrations")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public PagedResponse<IntegrationDto> list(
-        @RequestParam(required = false) Long organizationId,
+        @QueryRef(QueryRef.Kind.ORGANIZATION) Long organizationId,
         @RequestParam(required = false) String type,
         @RequestParam(required = false) String status,
         @RequestParam(defaultValue = "0") int page,
@@ -69,14 +75,16 @@ public class IntegrationController {
         return PagedResponse.of(svc.list(organizationId, type, status, page, size, orgScope.currentAccessibleOrgIds()));
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get integration", operationId = "getIntegration")
+    @GetMapping("/{integrationId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public IntegrationDto get(@PathVariable Long id) {
+    public IntegrationDto get(@PathVariable("integrationId") Long id) {
         IntegrationDto dto = svc.get(id);
         orgScope.assertCurrentCanSeeOrgOwned(dto.organizationId());
         return dto;
     }
 
+    @Operation(summary = "Create integration", operationId = "createIntegration")
     @PostMapping
     @PreAuthorize("hasRole('MSSP_ADMIN')")
     public ResponseEntity<IntegrationDto> create(@Valid @RequestBody CreateIntegrationRequest req) {
@@ -84,44 +92,50 @@ public class IntegrationController {
         return ResponseEntity.created(URI.create("/api/v1/integrations/" + created.id())).body(created);
     }
 
-    @PatchMapping("/{id}")
+    @Operation(summary = "Update integration", operationId = "updateIntegration")
+    @PatchMapping("/{integrationId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public IntegrationDto update(@PathVariable Long id, @RequestBody UpdateIntegrationRequest req) {
+    public IntegrationDto update(@PathVariable("integrationId") Long id, @Valid @RequestBody UpdateIntegrationRequest req) {
         return svc.update(id, req);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete integration", operationId = "deleteIntegration")
+    @DeleteMapping("/{integrationId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public void delete(@PathVariable Long id) { svc.delete(id); }
+    public void delete(@PathVariable("integrationId") Long id) { svc.delete(id); }
 
-    @PostMapping("/{id}/test")
+    @Operation(summary = "Test connection", operationId = "testConnection")
+    @PostMapping("/{integrationId}/test")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public IntegrationDto testConnection(@PathVariable Long id) {
+    public IntegrationDto testConnection(@PathVariable("integrationId") Long id) {
         return svc.testConnection(id);
     }
 
     // ── MSSP accounts ─────────────────────────────────────────────────────────
 
-    @GetMapping("/{id}/mssp-accounts")
+    @Operation(summary = "List mssp accounts", operationId = "listMsspAccounts")
+    @GetMapping("/{integrationId}/mssp-accounts")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public List<java.util.Map<String, String>> listMsspAccounts(@PathVariable Long id) {
+    public List<java.util.Map<String, String>> listMsspAccounts(@PathVariable("integrationId") Long id) {
         return svc.listMsspAccounts(id);
     }
 
     // ── Greenbone tasks ────────────────────────────────────────────────────────
 
-    @GetMapping("/{id}/greenbone-tasks")
+    @Operation(summary = "List greenbone tasks", operationId = "listGreenboneTasks")
+    @GetMapping("/{integrationId}/greenbone-tasks")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public List<java.util.Map<String, String>> listGreenboneTasks(@PathVariable Long id) {
+    public List<java.util.Map<String, String>> listGreenboneTasks(@PathVariable("integrationId") Long id) {
         return svc.listGreenboneTasks(id);
     }
 
     // ── Grants ────────────────────────────────────────────────────────────────
 
-    @GetMapping("/{id}/grants")
+    @Operation(summary = "List grants (integration)", operationId = "listGrantsIntegration")
+    @GetMapping("/{integrationId}/grants")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<IntegrationGrantDto> listGrants(@PathVariable Long id) {
+    public List<IntegrationGrantDto> listGrants(@PathVariable("integrationId") Long id) {
         orgScope.assertCurrentCanSeeOrgOwned(svc.get(id).organizationId());
         // A platform integration is granted to many orgs — only show the caller's own grants.
         var visible = orgScope.currentAccessibleOrgIds();
@@ -130,10 +144,11 @@ public class IntegrationController {
             .toList();
     }
 
-    @PostMapping("/{id}/grants")
+    @Operation(summary = "Create grant (integration)", operationId = "createGrantIntegration")
+    @PostMapping("/{integrationId}/grants")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
     public ResponseEntity<IntegrationGrantDto> createGrant(
-            @PathVariable Long id,
+            @PathVariable("integrationId") Long id,
             @Valid @RequestBody CreateGrantRequest req) {
         IntegrationGrantDto created = svc.createGrant(id, req);
         return ResponseEntity.created(
@@ -141,10 +156,11 @@ public class IntegrationController {
         ).body(created);
     }
 
-    @DeleteMapping("/{id}/grants/{grantId}")
+    @Operation(summary = "Revoke grant (integration)", operationId = "revokeGrantIntegration")
+    @DeleteMapping("/{integrationId}/grants/{grantId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public void revokeGrant(@PathVariable Long id, @PathVariable Long grantId) {
+    public void revokeGrant(@PathVariable("integrationId") Long id, @PathVariable Long grantId) {
         svc.revokeGrant(id, grantId);
     }
 }

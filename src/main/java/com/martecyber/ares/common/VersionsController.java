@@ -1,5 +1,7 @@
 package com.martecyber.ares.common;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -11,6 +13,7 @@ import java.util.Map;
  * version; the agent uses {@code agent} to drive auto-update (mirrored by
  * {@code /agent/dist/version}). Values come from {@link PlatformVersions}.
  */
+@Tag(name = "Platform")
 @RestController
 @RequestMapping("/api/v1/versions")
 public class VersionsController {
@@ -23,9 +26,9 @@ public class VersionsController {
         this.platformSettings = platformSettings;
     }
 
+    @Operation(summary = "Versions (versions)", operationId = "versionsVersions")
     @GetMapping
-    public Map<String, String> versions() {
-        return Map.of("api", versions.api(), "cli", versions.cli(), "agent", versions.agent(),
-                      "timezone", platformSettings.getTimezone());
+    public VersionsResponse versions() {
+        return new VersionsResponse(versions.api(), versions.cli(), versions.agent(), platformSettings.getTimezone());
     }
 }

@@ -1,5 +1,7 @@
 package com.martecyber.ares.projects;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.martecyber.ares.common.NotFoundException;
 import com.martecyber.ares.plugins.Plugin;
 import com.martecyber.ares.plugins.PluginRepository;
@@ -14,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.stream.Collectors;
 
+@Tag(name = "Projects")
 @RestController
 @RequestMapping("/api/v1/project-types")
 public class ProjectTypeController {
@@ -29,6 +32,7 @@ public class ProjectTypeController {
     /** Lets the frontend render "which plugin contributed this type" generically (icon + real
      *  display name, e.g. the Project Types catalog's per-plugin section) instead of hardcoding
      *  plugin identities — same join pattern as {@code IntegrationController#types}. */
+    @Operation(summary = "List project types", operationId = "listProjectTypes")
     @GetMapping
     public List<ProjectTypeDto> list() {
         List<ProjectType> all = repo.findAll();
@@ -39,6 +43,7 @@ public class ProjectTypeController {
             .toList();
     }
 
+    @Operation(summary = "Create project type", operationId = "createProjectType")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
     public ProjectTypeDto create(@Valid @RequestBody ProjectTypeRequest req) {
@@ -60,10 +65,11 @@ public class ProjectTypeController {
         return toDto(repo.save(t), parent.getName());
     }
 
-    @PatchMapping("/{id}/disabled")
-    public ProjectTypeDto setDisabled(@PathVariable Long id, @RequestBody java.util.Map<String, Boolean> body) {
+    @Operation(summary = "Set disabled (project type)", operationId = "setDisabledProjectType")
+    @PatchMapping("/{projectTypeId}")
+    public ProjectTypeDto setDisabled(@PathVariable("projectTypeId") Long id, @Valid @RequestBody DisabledRequest body) {
         ProjectType t = repo.findById(id).orElseThrow(() -> NotFoundException.of("project_type", id));
-        boolean disable = Boolean.TRUE.equals(body.get("disabled"));
+        boolean disable = body.disabled();
         if (!disable && "MONITOR".equals(t.getCode())) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Monitoring type cannot be re-enabled");
         }
@@ -78,8 +84,9 @@ public class ProjectTypeController {
         return toDto(repo.save(t), supertypeName);
     }
 
-    @PutMapping("/{id}")
-    public ProjectTypeDto update(@PathVariable Long id, @Valid @RequestBody ProjectTypeRequest req) {
+    @Operation(summary = "Update project type", operationId = "updateProjectType")
+    @PutMapping("/{projectTypeId}")
+    public ProjectTypeDto update(@PathVariable("projectTypeId") Long id, @Valid @RequestBody ProjectTypeRequest req) {
         ProjectType t = repo.findById(id).orElseThrow(() -> NotFoundException.of("project_type", id));
         if (t.isSystem()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "System types cannot be modified");
@@ -97,9 +104,10 @@ public class ProjectTypeController {
         return toDto(repo.save(t), parent.getName());
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete project type", operationId = "deleteProjectType")
+    @DeleteMapping("/{projectTypeId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Long id) {
+    public void delete(@PathVariable("projectTypeId") Long id) {
         ProjectType t = repo.findById(id).orElseThrow(() -> NotFoundException.of("project_type", id));
         if (t.isSystem()) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "System types cannot be deleted");
@@ -130,4 +138,6 @@ public class ProjectTypeController {
         String description,
         @NotNull Long supertypeId
     ) {}
+
+    public record DisabledRequest(@jakarta.validation.constraints.NotNull Boolean disabled) {}
 }

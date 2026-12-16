@@ -1,5 +1,8 @@
 package com.martecyber.ares.integrations.notifications;
 
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -10,6 +13,7 @@ import com.martecyber.ares.integrations.notifications.dto.MessagingDtos.*;
 import java.util.List;
 
 /** Admin CRUD for messaging integrations + a "Test" endpoint to verify config. */
+@Tag(name = "Integrations")
 @RestController
 @RequestMapping("/api/v1/messaging-integrations")
 public class MessagingIntegrationController {
@@ -18,58 +22,67 @@ public class MessagingIntegrationController {
 
     public MessagingIntegrationController(MessagingService service) { this.service = service; }
 
+    @Operation(summary = "List messaging integrations", operationId = "listMessagingIntegrations")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<IntegrationDto> list() { return service.list(); }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get messaging integration", operationId = "getMessagingIntegration")
+    @GetMapping("/{messagingIntegrationId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public IntegrationDto get(@PathVariable Long id) { return service.get(id); }
+    public IntegrationDto get(@PathVariable("messagingIntegrationId") Long id) { return service.get(id); }
 
+    @Operation(summary = "Create messaging integration", operationId = "createMessagingIntegration")
     @PostMapping
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<IntegrationDto> create(@RequestBody CreateIntegrationRequest req) {
+    public ResponseEntity<IntegrationDto> create(@Valid @RequestBody CreateIntegrationRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(req));
     }
 
-    @PatchMapping("/{id}")
+    @Operation(summary = "Update messaging integration", operationId = "updateMessagingIntegration")
+    @PatchMapping("/{messagingIntegrationId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public IntegrationDto update(@PathVariable Long id, @RequestBody UpdateIntegrationRequest req) {
+    public IntegrationDto update(@PathVariable("messagingIntegrationId") Long id, @Valid @RequestBody UpdateIntegrationRequest req) {
         return service.update(id, req);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete messaging integration", operationId = "deleteMessagingIntegration")
+    @DeleteMapping("/{messagingIntegrationId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable("messagingIntegrationId") Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/{id}/test")
+    @Operation(summary = "Test (messaging integration)", operationId = "testMessagingIntegration")
+    @PostMapping("/{messagingIntegrationId}/test")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> test(@PathVariable Long id, @RequestBody(required = false) TestRequest req) {
+    public ResponseEntity<Void> test(@PathVariable("messagingIntegrationId") Long id, @Valid @RequestBody(required = false) TestRequest req) {
         service.sendTest(id, req);
         return ResponseEntity.noContent().build();
     }
 
     // ── Grants ────────────────────────────────────────────────────
 
-    @GetMapping("/{id}/grants")
+    @Operation(summary = "List grants (messaging integration)", operationId = "listGrantsMessagingIntegration")
+    @GetMapping("/{messagingIntegrationId}/grants")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<GrantDto> listGrants(@PathVariable Long id) {
+    public List<GrantDto> listGrants(@PathVariable("messagingIntegrationId") Long id) {
         return service.listGrants(id);
     }
 
-    @PostMapping("/{id}/grants")
+    @Operation(summary = "Create grant (messaging integration)", operationId = "createGrantMessagingIntegration")
+    @PostMapping("/{messagingIntegrationId}/grants")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<GrantDto> createGrant(@PathVariable Long id,
-                                                  @RequestBody CreateGrantRequest req) {
+    public ResponseEntity<GrantDto> createGrant(@PathVariable("messagingIntegrationId") Long id,
+                                                  @Valid @RequestBody CreateGrantRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.createGrant(id, req));
     }
 
-    @DeleteMapping("/{id}/grants/{grantId}")
+    @Operation(summary = "Revoke grant (messaging integration)", operationId = "revokeGrantMessagingIntegration")
+    @DeleteMapping("/{messagingIntegrationId}/grants/{grantId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> revokeGrant(@PathVariable Long id, @PathVariable Long grantId) {
+    public ResponseEntity<Void> revokeGrant(@PathVariable("messagingIntegrationId") Long id, @PathVariable Long grantId) {
         service.revokeGrant(grantId);
         return ResponseEntity.noContent().build();
     }

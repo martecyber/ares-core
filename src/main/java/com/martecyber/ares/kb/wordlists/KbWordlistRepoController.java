@@ -1,5 +1,9 @@
 package com.martecyber.ares.kb.wordlists;
 
+import com.martecyber.ares.jobs.JobQueuedResponse;
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
@@ -8,6 +12,7 @@ import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "Knowledge base")
 @RestController
 @RequestMapping("/api/v1/kb/wordlists/repos")
 public class KbWordlistRepoController {
@@ -21,15 +26,18 @@ public class KbWordlistRepoController {
         this.syncService = syncService;
     }
 
+    @Operation(summary = "List kb wordlist repos", operationId = "listKbWordlistRepos")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<KbWordlistRepoDto> list() {
         return repoRepo.findAll().stream().map(KbWordlistRepoDto::from).toList();
     }
 
+    @Operation(summary = "Create kb wordlist repo", operationId = "createKbWordlistRepo")
     @PostMapping
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public KbWordlistRepoDto create(@RequestBody CreateRepoRequest req) {
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    public KbWordlistRepoDto create(@Valid @RequestBody CreateRepoRequest req) {
         KbWordlistRepo r = new KbWordlistRepo();
         r.setRepoUrl(req.repoUrl());
         r.setBranch(req.branch() != null ? req.branch() : "main");
@@ -43,9 +51,10 @@ public class KbWordlistRepoController {
         return KbWordlistRepoDto.from(repoRepo.save(r));
     }
 
-    @PatchMapping("/{id}")
+    @Operation(summary = "Update kb wordlist repo", operationId = "updateKbWordlistRepo")
+    @PatchMapping("/{repoId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public KbWordlistRepoDto update(@PathVariable Long id, @RequestBody UpdateRepoRequest req) {
+    public KbWordlistRepoDto update(@PathVariable("repoId") Long id, @Valid @RequestBody UpdateRepoRequest req) {
         KbWordlistRepo r = repoRepo.findById(id).orElseThrow();
         if (req.branch() != null)           r.setBranch(req.branch());
         if (req.pathFilter() != null)        r.setPathFilter(req.pathFilter());
@@ -56,18 +65,21 @@ public class KbWordlistRepoController {
         return KbWordlistRepoDto.from(repoRepo.save(r));
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete kb wordlist repo", operationId = "deleteKbWordlistRepo")
+    @DeleteMapping("/{repoId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable("repoId") Long id) {
         repoRepo.deleteById(id);
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/{id}/sync")
+    @Operation(summary = "Sync (kb wordlist repo)", operationId = "syncKbWordlistRepo")
+    @PostMapping("/{repoId}/sync")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public Map<String, Object> sync(@PathVariable Long id) {
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.ACCEPTED)
+    public JobQueuedResponse sync(@PathVariable("repoId") Long id) {
         Long jobId = syncService.syncAsync(id);
-        return Map.of("status", "sync_started", "jobId", jobId);
+        return new JobQueuedResponse(jobId, "sync_started");
     }
 
     public record CreateRepoRequest(

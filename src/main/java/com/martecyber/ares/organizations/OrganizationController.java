@@ -1,6 +1,12 @@
 package com.martecyber.ares.organizations;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
+import com.martecyber.ares.common.web.OrgRef;
 import com.martecyber.ares.common.PagedResponse;
+import com.martecyber.ares.organizations.dto.AddOperatorRequest;
+import com.martecyber.ares.organizations.dto.OperatorDto;
+import com.martecyber.ares.organizations.dto.OrgRoleDto;
 import com.martecyber.ares.organizations.dto.CreateOrganizationRequest;
 import com.martecyber.ares.organizations.dto.OrgDashboardDto;
 import com.martecyber.ares.organizations.dto.OrganizationDto;
@@ -22,6 +28,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.IOException;
 import java.net.URI;
 
+@Tag(name = "Organizations")
 @RestController
 @RequestMapping("/api/v1/organizations")
 public class OrganizationController {
@@ -41,6 +48,7 @@ public class OrganizationController {
         this.orgScope = orgScope;
     }
 
+    @Operation(operationId = "listOrganizations", summary = "List organizations")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public PagedResponse<OrganizationDto> list(
@@ -55,66 +63,65 @@ public class OrganizationController {
         return PagedResponse.of(service.list(status, page, size, userId), o -> o);
     }
 
-    @GetMapping("/{id}")
+    @Operation(operationId = "getOrganization", summary = "Get an organization")
+    @GetMapping("/{orgSlug}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public OrganizationDto get(@PathVariable Long id, Authentication auth) {
+    public OrganizationDto get(@OrgRef Long id, Authentication auth) {
         orgScope.assertOrgAccess(auth, id);
         return service.get(id);
     }
 
-    @GetMapping("/{id}/dashboard")
+    @Operation(operationId = "getOrganizationDashboard", summary = "Get the organization dashboard")
+    @GetMapping("/{orgSlug}/dashboard")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public OrgDashboardDto dashboard(@PathVariable Long id, Authentication auth) {
+    public OrgDashboardDto dashboard(@OrgRef Long id, Authentication auth) {
         orgScope.assertOrgAccess(auth, id);
         return service.getDashboard(id);
     }
 
     /**
-     * Returns the current user's role in the given organization, or null if they have none.
+     * Returns the current user's role in the given organization, or an empty string if none.
      * MSSP_ADMINs always have implicit access (handled client-side).
      */
-    @GetMapping("/{id}/my-role")
+    @Operation(operationId = "getMyOrganizationRole", summary = "Get my role in the organization")
+    @GetMapping("/{orgSlug}/my-role")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public java.util.Map<String, Object> myOrgRole(@PathVariable Long id, Authentication auth) {
+    public OrgRoleDto myOrgRole(@OrgRef Long id, Authentication auth) {
         Long userId = Long.parseLong(auth.getName());
-        var roles = userRoleRepo.findByUserIdAndOrganizationId(userId, id);
-        String roleCode = roles.stream()
+        return new OrgRoleDto(userRoleRepo.findByUserIdAndOrganizationId(userId, id).stream()
             .map(ur -> ur.getRole() != null ? ur.getRole().getCode() : null)
             .filter(java.util.Objects::nonNull)
             .findFirst()
-            .orElse(null);
-        return java.util.Map.of("role", roleCode != null ? roleCode : "");
+            .orElse(""));
     }
 
     /** List operators assigned to this organization. */
-    @GetMapping("/{id}/operators")
+    @Operation(operationId = "listOrganizationOperators", summary = "List the users assigned to the organization")
+    @GetMapping("/{orgSlug}/operators")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public java.util.List<java.util.Map<String, Object>> listOperators(@PathVariable Long id) {
+    public java.util.List<OperatorDto> listOperators(@OrgRef Long id) {
         orgScope.assertCurrentOrgAccess(id);
         return userRoleRepo.findByOrganizationId(id).stream()
             .map(ur -> {
                 var user = userRepo.findById(ur.getUserId()).orElse(null);
                 var role = ur.getRole();
-                return java.util.Map.<String, Object>of(
-                    "userId",      ur.getUserId(),
-                    "roleId",      ur.getRoleId(),
-                    "roleCode",    role != null ? role.getCode() : "",
-                    "roleName",    role != null ? role.getName() : "",
-                    "email",       user != null ? user.getEmail() : "",
-                    "displayName", user != null && user.getDisplayName() != null ? user.getDisplayName() : ""
-                );
+                return new OperatorDto(ur.getUserId(), ur.getRoleId(),
+                    role != null ? role.getCode() : "",
+                    role != null ? role.getName() : "",
+                    user != null ? user.getEmail() : "",
+                    user != null && user.getDisplayName() != null ? user.getDisplayName() : "");
             })
             .toList();
     }
 
     /** Assign an operator role to a user for this organization. */
-    @PostMapping("/{id}/operators")
+    @Operation(operationId = "addOrganizationOperator", summary = "Assign a user to the organization")
+    @PostMapping("/{orgSlug}/operators")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public void addOperator(@PathVariable Long id,
-                            @RequestBody java.util.Map<String, Object> body) {
-        Long userId = Long.valueOf(body.get("userId").toString());
-        String roleCode = body.getOrDefault("roleCode", "MSSP_OPERATOR").toString();
+    public void addOperator(@OrgRef Long id, @Valid @RequestBody AddOperatorRequest body) {
+        Long userId = body.userId();
+        String roleCode = body.roleCode() != null ? body.roleCode() : "MSSP_OPERATOR";
         com.martecyber.ares.users.Role role = roleRepo.findByCode(roleCode)
             .orElseThrow(() -> new IllegalArgumentException("Role not found: " + roleCode));
         userRepo.findById(userId).orElseThrow(() ->
@@ -130,21 +137,23 @@ public class OrganizationController {
     }
 
     /** Remove an operator's role from this organization. */
-    @DeleteMapping("/{id}/operators/{userId}")
+    @Operation(operationId = "removeOrganizationOperator", summary = "Remove a user from the organization")
+    @DeleteMapping("/{orgSlug}/operators/{userId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public void removeOperator(@PathVariable Long id, @PathVariable Long userId,
+    public void removeOperator(@OrgRef Long id, @PathVariable Long userId,
                                @RequestParam(defaultValue = "MSSP_OPERATOR") String roleCode) {
         com.martecyber.ares.users.Role role = roleRepo.findByCode(roleCode)
             .orElseThrow(() -> new IllegalArgumentException("Role not found: " + roleCode));
         userRoleRepo.deleteByUserIdAndRoleIdAndOrganizationId(userId, role.getId(), id);
     }
 
+    @Operation(operationId = "createOrganization", summary = "Create an organization")
     @PostMapping
     @PreAuthorize("hasRole('MSSP_ADMIN')")
     public ResponseEntity<OrganizationDto> create(@Valid @RequestBody CreateOrganizationRequest req) {
         OrganizationDto created = service.create(req);
-        return ResponseEntity.created(URI.create("/api/v1/organizations/" + created.id())).body(created);
+        return ResponseEntity.created(URI.create("/api/v1/organizations/" + created.slug())).body(created);
     }
 
     /**
@@ -152,9 +161,10 @@ public class OrganizationController {
      * touch their own organization's name/SLA — {@link OrganizationService#updateProfile}
      * silently ignores status/settings even if supplied, so archiving is impossible either way.
      */
-    @PatchMapping("/{id}")
+    @Operation(operationId = "updateOrganization", summary = "Update an organization")
+    @PatchMapping("/{orgSlug}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','CLIENT_ADMIN')")
-    public OrganizationDto update(@PathVariable Long id, @Valid @RequestBody UpdateOrganizationRequest req, Authentication auth) {
+    public OrganizationDto update(@OrgRef Long id, @Valid @RequestBody UpdateOrganizationRequest req, Authentication auth) {
         if (orgScope.isPlatformAdmin(auth)) {
             return service.update(id, req);
         }
@@ -162,43 +172,49 @@ public class OrganizationController {
         return service.updateProfile(id, req);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(operationId = "archiveOrganization", summary = "Archive an organization")
+    @DeleteMapping("/{orgSlug}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> archive(@PathVariable Long id) {
+    public ResponseEntity<Void> archive(@OrgRef Long id) {
         service.archive(id);
         return ResponseEntity.noContent().build();
     }
 
     /** Irreversible hard delete (unlike {@link #archive}); {@code confirmName} must equal the org's name. */
-    @DeleteMapping("/{id}/permanent")
+    @Operation(operationId = "deleteOrganizationPermanently", summary = "Delete an organization and all its data")
+    @DeleteMapping("/{orgSlug}/permanent")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> deletePermanently(@PathVariable Long id, @RequestParam String confirmName) {
+    public ResponseEntity<Void> deletePermanently(@OrgRef Long id, @RequestParam String confirmName) {
         service.deletePermanently(id, confirmName);
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping(value = "/{id}/logo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @Operation(operationId = "uploadOrganizationLogo", summary = "Upload the logo")
+    @PostMapping(value = "/{orgSlug}/logo", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','CLIENT_ADMIN')")
-    public void uploadLogo(@PathVariable Long id, @RequestParam("file") MultipartFile file, Authentication auth) throws IOException {
+    public void uploadLogo(@OrgRef Long id, @RequestParam("file") MultipartFile file, Authentication auth) throws IOException {
         orgScope.assertOrgAccess(auth, id);
         service.uploadLogo(id, file);
     }
 
-    @DeleteMapping("/{id}/logo")
+    @Operation(operationId = "deleteOrganizationLogo", summary = "Delete the logo")
+    @DeleteMapping("/{orgSlug}/logo")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','CLIENT_ADMIN')")
-    public void deleteLogo(@PathVariable Long id, Authentication auth) {
+    public void deleteLogo(@OrgRef Long id, Authentication auth) {
         orgScope.assertOrgAccess(auth, id);
         service.deleteLogo(id);
     }
 
-    @GetMapping("/{id}/logo")
-    public ResponseEntity<byte[]> logo(@PathVariable Long id) {
+    @Operation(operationId = "getOrganizationLogo", summary = "Get the logo")
+    @GetMapping("/{orgSlug}/logo")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<byte[]> logo(@OrgRef Long id) {
         OrganizationService.LogoData logo = service.getLogo(id);
         return ResponseEntity.ok()
             .contentType(MediaType.parseMediaType(logo.mime()))
-            .header("Cache-Control", "public, max-age=86400")
+            .header("Cache-Control", "private, max-age=86400")
             .body(logo.data());
     }
 }

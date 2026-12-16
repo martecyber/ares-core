@@ -1,5 +1,8 @@
 package com.martecyber.ares.plugins;
 
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.martecyber.ares.plugins.dto.PluginBrowseEntryDto;
 import com.martecyber.ares.plugins.dto.PluginBrowseVersionDto;
 import com.martecyber.ares.plugins.dto.PluginDto;
@@ -15,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "Plugins")
 @RestController
 @RequestMapping("/api/v1/plugins")
 @PreAuthorize("hasRole('MSSP_ADMIN')")
@@ -31,6 +35,7 @@ public class PluginController {
         this.browseService = browseService;
     }
 
+    @Operation(summary = "List plugins", operationId = "listPlugins")
     @GetMapping
     public List<PluginDto> list() {
         return service.list();
@@ -42,6 +47,7 @@ public class PluginController {
      *  UI turns that into an info/confirm modal and, on confirm, re-submits this same call with
      *  {@code replace=true} (the exact same file — the browser still has it in memory from the
      *  original file picker selection, no second upload needed). */
+    @Operation(summary = "Upload (plugin)", operationId = "uploadPlugin")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> upload(@RequestParam("file") MultipartFile file,
                                      @RequestParam(defaultValue = "false") boolean replace,
@@ -49,19 +55,22 @@ public class PluginController {
         return toResponse(service.installFromUpload(file, currentUserId(auth), replace));
     }
 
-    @PatchMapping("/{id}/enabled")
-    public PluginDto setEnabled(@PathVariable Long id, @RequestBody Map<String, Boolean> body) {
-        return service.setEnabled(id, Boolean.TRUE.equals(body.get("enabled")));
+    @Operation(summary = "Set enabled (plugin)", operationId = "setEnabledPlugin")
+    @PatchMapping("/{pluginId}")
+    public PluginDto setEnabled(@PathVariable("pluginId") Long id, @Valid @RequestBody EnabledRequest body) {
+        return service.setEnabled(id, body.enabled());
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Uninstall (plugin)", operationId = "uninstallPlugin")
+    @DeleteMapping("/{pluginId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void uninstall(@PathVariable Long id) {
+    public void uninstall(@PathVariable("pluginId") Long id) {
         service.uninstall(id);
     }
 
     // ── Repositories ──────────────────────────────────────────────────────────
 
+    @Operation(summary = "Repositories", operationId = "repositories")
     @GetMapping("/repositories")
     public List<PluginRepositorySourceDto> repositories() {
         return repoSourceService.list();
@@ -69,30 +78,35 @@ public class PluginController {
 
     public record AddRepositoryRequest(String name, String baseUrl) {}
 
+    @Operation(summary = "Add repository", operationId = "addRepository")
     @PostMapping("/repositories")
     @ResponseStatus(HttpStatus.CREATED)
-    public PluginRepositorySourceDto addRepository(@RequestBody AddRepositoryRequest req, Authentication auth) {
+    public PluginRepositorySourceDto addRepository(@Valid @RequestBody AddRepositoryRequest req, Authentication auth) {
         return repoSourceService.add(req.name(), req.baseUrl(), currentUserId(auth));
     }
 
-    @PatchMapping("/repositories/{id}/enabled")
-    public PluginRepositorySourceDto setRepositoryEnabled(@PathVariable Long id, @RequestBody Map<String, Boolean> body) {
-        return repoSourceService.setEnabled(id, Boolean.TRUE.equals(body.get("enabled")));
+    @Operation(summary = "Set repository enabled", operationId = "setRepositoryEnabled")
+    @PatchMapping("/repositories/{repositoryId}")
+    public PluginRepositorySourceDto setRepositoryEnabled(@PathVariable("repositoryId") Long id, @Valid @RequestBody EnabledRequest body) {
+        return repoSourceService.setEnabled(id, body.enabled());
     }
 
-    @DeleteMapping("/repositories/{id}")
+    @Operation(summary = "Delete repository", operationId = "deleteRepository")
+    @DeleteMapping("/repositories/{repositoryId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteRepository(@PathVariable Long id) {
+    public void deleteRepository(@PathVariable("repositoryId") Long id) {
         repoSourceService.delete(id);
     }
 
     // ── Browse ────────────────────────────────────────────────────────────────
 
+    @Operation(summary = "Browse (plugin)", operationId = "browsePlugin")
     @GetMapping("/browse")
     public List<PluginBrowseEntryDto> browse() {
         return browseService.browse();
     }
 
+    @Operation(summary = "Browse versions", operationId = "browseVersions")
     @GetMapping("/browse/{pluginId}/versions")
     public List<PluginBrowseVersionDto> browseVersions(@PathVariable String pluginId, @RequestParam Long repositoryId) {
         return browseService.browseVersions(repositoryId, pluginId);
@@ -101,8 +115,9 @@ public class PluginController {
     public record InstallFromRepositoryRequest(Long repositoryId, String pluginId, String version, boolean replace) {}
 
     /** Same {@code replace} contract as {@link #upload} — see its own doc comment. */
+    @Operation(summary = "Install from repository", operationId = "installFromRepository")
     @PostMapping("/install")
-    public ResponseEntity<?> installFromRepository(@RequestBody InstallFromRepositoryRequest req, Authentication auth) {
+    public ResponseEntity<?> installFromRepository(@Valid @RequestBody InstallFromRepositoryRequest req, Authentication auth) {
         return toResponse(service.installFromRepository(req.repositoryId(), req.pluginId(), req.version(),
             currentUserId(auth), req.replace()));
     }
@@ -121,4 +136,6 @@ public class PluginController {
             return null;
         }
     }
+
+    public record EnabledRequest(@jakarta.validation.constraints.NotNull Boolean enabled) {}
 }

@@ -1,5 +1,8 @@
 package com.martecyber.ares.aql;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.martecyber.ares.common.web.QueryRef;
 import com.martecyber.ares.aql.compile.AqlPlanner;
 import com.martecyber.ares.aql.compile.AqlVariableExpander;
 import com.martecyber.ares.aql.dto.AqlFieldDto;
@@ -23,6 +26,7 @@ import java.util.Map;
  * and give live feedback on a query as the user types, without hardcoding a field list that can
  * drift from the registry, and without executing anything.
  */
+@Tag(name = "Query language")
 @RestController
 @RequestMapping("/api/v1/aql")
 public class AqlController {
@@ -43,12 +47,14 @@ public class AqlController {
      *  from this list. */
     private static final java.util.Set<String> RELATION_ONLY_ENTITIES = java.util.Set.of("attackTactic", "cveKevDetail");
 
+    @Operation(summary = "Entities (aql)", operationId = "entitiesAql")
     @GetMapping("/entities")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public List<String> entities() {
         return registries.entityNames().stream().filter(e -> !RELATION_ONLY_ENTITIES.contains(e)).sorted().toList();
     }
 
+    @Operation(summary = "Fields (aql)", operationId = "fieldsAql")
     @GetMapping("/fields")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public List<AqlFieldDto> fields(@RequestParam String entity) {
@@ -86,14 +92,15 @@ public class AqlController {
      *  context-variables initiative) — without them, a variable needing project/org scope to
      *  resolve (an iteration variable, an SLA-period variable) fails validation with a clear
      *  message rather than silently skipping the check. */
+    @Operation(summary = "Validate (aql)", operationId = "validateAql")
     @GetMapping("/validate")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public Map<String, Object> validate(@RequestParam String entity, @RequestParam("q") String query,
-                                         @RequestParam(required = false) Long projectId,
-                                         @RequestParam(required = false) Long organizationId) {
+    public AqlValidResponse validate(@RequestParam String entity, @RequestParam("q") String query,
+                                         @QueryRef(QueryRef.Kind.PROJECT) Long projectId,
+                                         @QueryRef(QueryRef.Kind.ORGANIZATION) Long organizationId) {
         var ast = AqlParser.parse(variableExpander.expand(query, projectId, organizationId));
         AqlPlanner.validate(ast, registries.require(entity));
-        return Map.of("valid", true);
+        return new AqlValidResponse(true);
     }
 
     /** {@code {{...}}} context variables available for autocomplete (AQL context-variables
@@ -103,10 +110,11 @@ public class AqlController {
      *  resolves to an organization. Response shape mirrors the frontend's {@code AqlVariableRef}
      *  exactly (see {@link AqlVariableDto}) so it can be handed straight to {@code
      *  computeAqlSuggestions} with no reshaping. */
+    @Operation(summary = "Variables (aql)", operationId = "variablesAql")
     @GetMapping("/variables")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public List<AqlVariableDto> variables(@RequestParam(required = false) Long projectId,
-                                           @RequestParam(required = false) Long organizationId) {
+    public List<AqlVariableDto> variables(@QueryRef(QueryRef.Kind.PROJECT) Long projectId,
+                                           @QueryRef(QueryRef.Kind.ORGANIZATION) Long organizationId) {
         List<AqlVariableDto> out = new ArrayList<>();
         out.add(new AqlVariableDto("now", "current date/time", "date"));
 

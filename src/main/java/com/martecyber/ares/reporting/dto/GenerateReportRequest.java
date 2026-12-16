@@ -5,8 +5,8 @@ import java.util.List;
 import java.util.Map;
 
 public record GenerateReportRequest(
-    @NotNull Long projectId,
-    @NotNull Long organizationId,
+    @NotNull @com.fasterxml.jackson.annotation.JsonProperty("project") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.PROJECT) @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Project code") Long projectId,
+    @NotNull @com.fasterxml.jackson.annotation.JsonProperty("organization") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.ORGANIZATION) @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Organization code") Long organizationId,
     Long templateId,
     String title,
     /**
@@ -14,7 +14,7 @@ public record GenerateReportRequest(
      * iterationFrom/iterationTo or is_ready_to_report findings; an explicit empty list means the
      * caller deliberately wants a report with no findings, not a fallback.
      */
-    List<Long> findingIds,
+    @com.fasterxml.jackson.annotation.JsonProperty("findings") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.FINDING) @io.swagger.v3.oas.annotations.media.ArraySchema(schema = @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Finding code")) List<Long> findingIds,
     /**
      * MONITOR only: include only findings whose iteration_label is >= iterationFrom.
      * Ignored when findingIds is non-null.
@@ -47,5 +47,5 @@ public record GenerateReportRequest(
      * and {@code variableTitle} alongside); {@code label} is the human-readable section name, exposed
      * as {@code {{variableTitle}}}.
      */
-    public record FindingSection(String variable, String label, List<Long> findingIds) {}
+    public record FindingSection(String variable, String label, @com.fasterxml.jackson.annotation.JsonProperty("findings") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.FINDING) @io.swagger.v3.oas.annotations.media.ArraySchema(schema = @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Finding code")) List<Long> findingIds) {}
 }

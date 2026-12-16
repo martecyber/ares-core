@@ -1,5 +1,8 @@
 package com.martecyber.ares.holidays;
 
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.martecyber.ares.holidays.HolidayDtos.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +15,7 @@ import java.util.List;
  * Admin CRUD for holiday calendars and their day entries. Users opt into a calendar
  * via the profile endpoints (see ProfileController).
  */
+@Tag(name = "Holiday calendars")
 @RestController
 @RequestMapping("/api/v1/holiday-calendars")
 public class HolidayCalendarController {
@@ -22,55 +26,63 @@ public class HolidayCalendarController {
         this.service = service;
     }
 
+    @Operation(summary = "List holiday calendars", operationId = "listHolidayCalendars")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<CalendarDto> list() {
         return service.list();
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get holiday calendar", operationId = "getHolidayCalendar")
+    @GetMapping("/{holidayCalendarId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public CalendarDto get(@PathVariable Long id) {
+    public CalendarDto get(@PathVariable("holidayCalendarId") Long id) {
         return service.get(id);
     }
 
+    @Operation(summary = "Create holiday calendar", operationId = "createHolidayCalendar")
     @PostMapping
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<CalendarDto> create(@RequestBody CreateCalendarRequest req) {
+    public ResponseEntity<CalendarDto> create(@Valid @RequestBody CreateCalendarRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(req));
     }
 
-    @PatchMapping("/{id}")
+    @Operation(summary = "Update holiday calendar", operationId = "updateHolidayCalendar")
+    @PatchMapping("/{holidayCalendarId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public CalendarDto update(@PathVariable Long id, @RequestBody UpdateCalendarRequest req) {
+    public CalendarDto update(@PathVariable("holidayCalendarId") Long id, @Valid @RequestBody UpdateCalendarRequest req) {
         return service.update(id, req);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete holiday calendar", operationId = "deleteHolidayCalendar")
+    @DeleteMapping("/{holidayCalendarId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable("holidayCalendarId") Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
     // ── Days ──────────────────────────────────────────────────────
 
-    @GetMapping("/{id}/days")
+    @Operation(summary = "List days (holiday calendar)", operationId = "listDaysHolidayCalendar")
+    @GetMapping("/{holidayCalendarId}/days")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<CalendarDayDto> listDays(@PathVariable Long id) {
+    public List<CalendarDayDto> listDays(@PathVariable("holidayCalendarId") Long id) {
         return service.listDays(id);
     }
 
-    @PostMapping("/{id}/days")
+    @Operation(summary = "Add day (holiday calendar)", operationId = "addDayHolidayCalendar")
+    @PostMapping("/{holidayCalendarId}/days")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<CalendarDayDto> addDay(@PathVariable Long id,
-                                                  @RequestBody CreateDayRequest req) {
+    public ResponseEntity<CalendarDayDto> addDay(@PathVariable("holidayCalendarId") Long id,
+                                                  @Valid @RequestBody CreateDayRequest req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.addDay(id, req));
     }
 
-    @DeleteMapping("/{id}/days/{dayId}")
+    @Operation(summary = "Delete day (holiday calendar)", operationId = "deleteDayHolidayCalendar")
+    @DeleteMapping("/{holidayCalendarId}/days/{dayId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> deleteDay(@PathVariable Long id, @PathVariable Long dayId) {
+    public ResponseEntity<Void> deleteDay(@PathVariable("holidayCalendarId") Long id, @PathVariable Long dayId) {
         service.deleteDay(id, dayId);
         return ResponseEntity.noContent().build();
     }

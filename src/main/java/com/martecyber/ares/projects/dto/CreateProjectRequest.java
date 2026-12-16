@@ -5,7 +5,7 @@ import jakarta.validation.constraints.NotNull;
 import java.time.LocalDate;
 
 public record CreateProjectRequest(
-    @NotNull Long organizationId,
+    @NotNull @com.fasterxml.jackson.annotation.JsonProperty("organization") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.ORGANIZATION) @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Organization code") Long organizationId,
     @NotBlank String name,
     Long typeId,
     String code,

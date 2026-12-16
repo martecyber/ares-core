@@ -1,5 +1,9 @@
 package com.martecyber.ares.assets;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.martecyber.ares.common.web.QueryRef;
+import com.martecyber.ares.common.web.AssetRef;
 import com.martecyber.ares.assets.dto.AssetNeighborhoodDto;
 import com.martecyber.ares.assets.dto.AssetRelationshipDetailDto;
 import com.martecyber.ares.assets.dto.AssetRelationshipDto;
@@ -24,8 +28,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+@Tag(name = "Assets")
 @RestController
-@RequestMapping("/api/v1/assets")
+@RequestMapping("/api/v1")
 public class AssetController {
 
     private final AssetService service;
@@ -54,11 +59,12 @@ public class AssetController {
         this.orgScope       = orgScope;
     }
 
-    @GetMapping
+    @Operation(summary = "List assets", operationId = "listAssets")
+    @GetMapping("/assets")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public PagedResponse<Asset> list(
-        @RequestParam(required = false) Long organizationId,
-        @RequestParam(required = false) Long projectId,
+    public PagedResponse<AssetResponse> list(
+        @QueryRef(QueryRef.Kind.ORGANIZATION) Long organizationId,
+        @QueryRef(QueryRef.Kind.PROJECT) Long projectId,
         @RequestParam(required = false) String type,
         @RequestParam(required = false) String q,
         @RequestParam(required = false) List<String> scopeStatus,
@@ -75,63 +81,70 @@ public class AssetController {
         // aql present -> discrete filter params ignored, same coexistence rule as Detection's/Finding's.
         if (aql != null && !aql.isBlank()) {
             return PagedResponse.of(
-                service.listByAql(organizationId, projectId, aql, sortBy, sortDir, page, size), a -> a);
+                service.listByAql(organizationId, projectId, aql, sortBy, sortDir, page, size), AssetResponse::of);
         }
         return PagedResponse.of(
             service.list(organizationId, projectId, type, q, scopeStatus, protocol,
                 types, hostSubtypes, visibility, sortBy, sortDir, page, size),
-            a -> a);
+            AssetResponse::of);
     }
 
-    @GetMapping("/type-counts")
+    @Operation(summary = "Type counts (asset)", operationId = "typeCountsAsset")
+    @GetMapping("/assets/type-counts")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public java.util.Map<String, Long> typeCounts(
-        @RequestParam(required = false) Long organizationId,
-        @RequestParam(required = false) Long projectId
+        @QueryRef(QueryRef.Kind.ORGANIZATION) Long organizationId,
+        @QueryRef(QueryRef.Kind.PROJECT) Long projectId
     ) {
         return service.countByType(organizationId, projectId);
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get asset", operationId = "getAsset")
+    @GetMapping("/organizations/{orgSlug}/assets/{assetRef}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public Asset get(@PathVariable Long id) {
-        return service.get(id);
+    public AssetResponse get(@AssetRef Long id) {
+        return AssetResponse.of(service.get(id));
     }
 
-    @PostMapping
+    @Operation(summary = "Create asset", operationId = "createAsset")
+    @PostMapping("/assets")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<Asset> create(@Valid @RequestBody CreateAssetRequest req) {
+    public ResponseEntity<AssetResponse> create(@Valid @RequestBody CreateAssetRequest req) {
         Asset created = service.create(req.organizationId(), req.code(), req.type(), req.identifier(),
             req.metadata(), req.hostSubtype(), req.hostnames(), req.displayName());
-        return ResponseEntity.created(URI.create("/api/v1/assets/" + created.getId())).body(created);
+        return ResponseEntity.created(URI.create("/api/v1/assets/" + created.getId())).body(AssetResponse.of(created));
     }
 
-    @PatchMapping("/{id}")
+    @Operation(summary = "Update asset", operationId = "updateAsset")
+    @PatchMapping("/organizations/{orgSlug}/assets/{assetRef}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Asset update(@PathVariable Long id, @RequestBody UpdateAssetRequest req) {
-        return service.update(id, req.type(), req.identifier(), req.metadata(), req.hostSubtype(),
-            req.hostnames(), req.nameOverride(), req.displayName());
+    public AssetResponse update(@AssetRef Long id, @Valid @RequestBody UpdateAssetRequest req) {
+        return AssetResponse.of(service.update(id, req.type(), req.identifier(), req.metadata(), req.hostSubtype(),
+            req.hostnames(), req.nameOverride(), req.displayName()));
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete asset", operationId = "deleteAsset")
+    @DeleteMapping("/organizations/{orgSlug}/assets/{assetRef}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@AssetRef Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
-    @DeleteMapping("/bulk")
+    @Operation(summary = "Bulk delete (asset)", operationId = "bulkDeleteAsset")
+    @PostMapping("/assets/bulk-delete")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> bulkDelete(@RequestBody BulkIdsRequest req) {
+    public ResponseEntity<Void> bulkDelete(@Valid @RequestBody BulkIdsRequest req) {
         if (req.ids() == null || req.ids().isEmpty())
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "ids must not be empty");
         service.bulkDelete(req.ids());
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/bulk/orphan-preview")
+    @Operation(summary = "Orphan preview", operationId = "orphanPreview")
+    @PostMapping("/assets/bulk-orphan-preview")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public List<AssetOrphanInfo> orphanPreview(@RequestBody BulkIdsRequest req) {
+    public List<AssetOrphanInfo> orphanPreview(@Valid @RequestBody BulkIdsRequest req) {
         return service.previewOrphans(req.ids()).stream()
             .map(row -> new AssetOrphanInfo(
                 ((Number) row[0]).longValue(),
@@ -142,30 +155,33 @@ public class AssetController {
             .toList();
     }
 
-    @PostMapping("/{id}/merge")
+    @Operation(summary = "Merge (asset)", operationId = "mergeAsset")
+    @PostMapping("/organizations/{orgSlug}/assets/{assetRef}/merge")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Asset merge(@PathVariable Long id, @RequestBody AssetMergeService.MergeRequest req) {
+    public AssetResponse merge(@AssetRef Long id, @Valid @RequestBody AssetMergeService.MergeRequest req) {
         service.assertAccess(id); // the target must share the source's org (enforced in merge)
-        return mergeSvc.merge(id, req);
+        return AssetResponse.of(mergeSvc.merge(id, req));
     }
 
-    @GetMapping("/reachable")
+    @Operation(summary = "Find reachable", operationId = "findReachable")
+    @GetMapping("/assets/reachable")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<Asset> findReachable(
-        @RequestParam Long orgId,
-        @RequestParam List<Long> fromIds,
+    public List<AssetResponse> findReachable(
+        @QueryRef(value = QueryRef.Kind.ORGANIZATION, required = true) Long orgId,
+        @QueryRef(value = QueryRef.Kind.ASSET, name = "from", required = true) List<Long> fromIds,
         org.springframework.security.core.Authentication auth
     ) {
         orgScope.assertOrgAccess(auth, orgId);
-        return relSvc.findReachable(orgId, fromIds);
+        return relSvc.findReachable(orgId, fromIds).stream().map(AssetResponse::of).toList();
     }
 
     /** Assets + relationships within {@code maxHops} of a focus asset — for graph-view pickers. */
-    @GetMapping("/neighborhood")
+    @Operation(summary = "Neighborhood", operationId = "neighborhood")
+    @GetMapping("/assets/neighborhood")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public AssetNeighborhoodDto neighborhood(
-        @RequestParam Long orgId,
-        @RequestParam Long assetId,
+        @QueryRef(value = QueryRef.Kind.ORGANIZATION, required = true) Long orgId,
+        @QueryRef(value = QueryRef.Kind.ASSET, required = true) Long assetId,
         @RequestParam(defaultValue = "4") int maxHops,
         org.springframework.security.core.Authentication auth
     ) {
@@ -177,11 +193,12 @@ public class AssetController {
     // Reads are open to clients too: a caller sees a relationship only when it can see both
     // assets it joins (both ends in an accessible organization).
 
-    @GetMapping("/relationships")
+    @Operation(summary = "List relationships", operationId = "listRelationships")
+    @GetMapping("/assets/relationships")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public List<AssetRelationshipDto> listRelationships(
-        @RequestParam(required = false) Long organizationId,
-        @RequestParam(required = false) Long projectId,
+        @QueryRef(QueryRef.Kind.ORGANIZATION) Long organizationId,
+        @QueryRef(QueryRef.Kind.PROJECT) Long projectId,
         org.springframework.security.core.Authentication auth
     ) {
         if (projectId != null) {
@@ -195,24 +212,27 @@ public class AssetController {
         return relSvc.listByOrganization(organizationId, orgScope.accessibleOrgIds(auth));
     }
 
-    @GetMapping("/{id}/relationships")
+    @Operation(summary = "List relationships", operationId = "listRelationshipsAsset")
+    @GetMapping("/organizations/{orgSlug}/assets/{assetRef}/relationships")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public List<AssetRelationshipDetailDto> listRelationships(@PathVariable Long id) {
+    public List<AssetRelationshipDetailDto> listRelationships(@AssetRef Long id) {
         service.assertAccess(id);
         return relSvc.listAllForAsset(id, orgScope.currentAccessibleOrgIds());
     }
 
-    @GetMapping("/link-types")
+    @Operation(summary = "Link types (asset)", operationId = "linkTypesAsset")
+    @GetMapping("/assets/link-types")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<com.martecyber.ares.assets.dto.AssetLinkTypeDto> linkTypes() {
         return relSvc.linkTypes();
     }
 
-    @PostMapping("/{id}/relationships")
+    @Operation(summary = "Add relationship", operationId = "addRelationship")
+    @PostMapping("/organizations/{orgSlug}/assets/{assetRef}/relationships")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public AssetRelationshipDto addRelationship(
-        @PathVariable Long id,
+        @AssetRef Long id,
         @Valid @RequestBody CreateAssetRelationshipRequest req
     ) {
         service.get(id); // org access check; the target must share the org (enforced in create)
@@ -221,12 +241,13 @@ public class AssetController {
         return dto;
     }
 
-    @DeleteMapping("/{id}/relationships")
+    @Operation(summary = "Remove relationship", operationId = "removeRelationship")
+    @DeleteMapping("/organizations/{orgSlug}/assets/{assetRef}/relationships")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public void removeRelationship(
-        @PathVariable Long id,
-        @RequestParam Long toAssetId,
+        @AssetRef Long id,
+        @QueryRef(value = QueryRef.Kind.ASSET, name = "to", required = true) Long toAssetId,
         @RequestParam String linkType
     ) {
         service.get(id);
@@ -236,23 +257,26 @@ public class AssetController {
 
     // ── Tags ────────────────────────────────────────────────────────────────
 
-    @PostMapping("/{id}/tags/{tagId}")
+    @Operation(summary = "Assign tag (asset)", operationId = "assignTagAsset")
+    @PostMapping("/organizations/{orgSlug}/assets/{assetRef}/tags/{tagId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Asset assignTag(@PathVariable Long id, @PathVariable Long tagId) {
-        return service.assignTag(id, tagId);
+    public AssetResponse assignTag(@AssetRef Long id, @PathVariable Long tagId) {
+        return AssetResponse.of(service.assignTag(id, tagId));
     }
 
-    @DeleteMapping("/{id}/tags/{tagId}")
+    @Operation(summary = "Unassign tag (asset)", operationId = "unassignTagAsset")
+    @DeleteMapping("/organizations/{orgSlug}/assets/{assetRef}/tags/{tagId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Asset unassignTag(@PathVariable Long id, @PathVariable Long tagId) {
-        return service.unassignTag(id, tagId);
+    public AssetResponse unassignTag(@AssetRef Long id, @PathVariable Long tagId) {
+        return AssetResponse.of(service.unassignTag(id, tagId));
     }
 
     // ── Service visibility (service-type assets only) ─────────────────────
 
-    @GetMapping("/{id}/visibility")
+    @Operation(summary = "List visibility", operationId = "listVisibility")
+    @GetMapping("/organizations/{orgSlug}/assets/{assetRef}/visibility")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<ServiceVisibilityDto> listVisibility(@PathVariable Long id) {
+    public List<ServiceVisibilityDto> listVisibility(@AssetRef Long id) {
         Asset asset = service.get(id);
         if (!AssetType.SERVICE.equals(asset.getType())) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
@@ -267,7 +291,8 @@ public class AssetController {
      * (assetId → "OPEN" | "FILTERED" | "CLOSED"). Asset IDs with no visibility
      * records are simply absent from the response.
      */
-    @GetMapping("/visibility-aggregates")
+    @Operation(summary = "Visibility aggregates", operationId = "visibilityAggregates")
+    @GetMapping("/assets/visibility-aggregates")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public Map<Long, String> visibilityAggregates(@RequestParam List<Long> ids) {
         if (ids == null || ids.isEmpty()) return Map.of();
@@ -284,7 +309,8 @@ public class AssetController {
      * (service → interface → host chain). Services without a complete chain are
      * absent from the response.
      */
-    @GetMapping("/service-hosts")
+    @Operation(summary = "Service hosts", operationId = "serviceHosts")
+    @GetMapping("/assets/service-hosts")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public Map<Long, ServiceHostDto> serviceHosts(@RequestParam List<Long> ids) {
         if (ids == null || ids.isEmpty()) return Map.of();
@@ -304,68 +330,75 @@ public class AssetController {
      *  own doc comment for why a project id is required here (never optional): the same asset can
      *  be linked to several different projects, and tool-level discovery provenance is exclusive
      *  to whichever project actually produced it. */
-    @GetMapping("/{id}/tool-sightings")
+    @Operation(summary = "List tool sightings", operationId = "listToolSightings")
+    @GetMapping("/organizations/{orgSlug}/assets/{assetRef}/tool-sightings")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<AssetToolSightingService.AssetToolSightingDto> listToolSightings(
-            @PathVariable Long id, @RequestParam Long projectId, org.springframework.security.core.Authentication auth) {
+            @AssetRef Long id, @QueryRef(value = QueryRef.Kind.PROJECT, required = true) Long projectId, org.springframework.security.core.Authentication auth) {
         orgScope.assertProjectAccess(auth, projectId);
         return sightingSvc.listByAssetAndProject(id, projectId);
     }
 
     /** The source tools' own ids for this asset (Tenable asset.id, CrowdStrike device_id, …) —
      *  staff-only, like tool sightings, since it reveals which tools the MSSP runs. */
-    @GetMapping("/{id}/external-ids")
+    @Operation(summary = "List external ids", operationId = "listExternalIds")
+    @GetMapping("/organizations/{orgSlug}/assets/{assetRef}/external-ids")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<AssetToolSightingService.ExternalIdDto> listExternalIds(@PathVariable Long id) {
+    public List<AssetToolSightingService.ExternalIdDto> listExternalIds(@AssetRef Long id) {
         service.assertAccess(id);
         return sightingSvc.listExternalIds(id);
     }
 
     /** Organization-context asset detail page — which PROJECTS have discovered this asset, never
      *  which tool each one used (see {@link AssetToolSightingService#listProjectsForAsset}). */
-    @GetMapping("/{id}/tool-sighting-projects")
+    @Operation(summary = "List tool sighting projects", operationId = "listToolSightingProjects")
+    @GetMapping("/organizations/{orgSlug}/assets/{assetRef}/tool-sighting-projects")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<AssetToolSightingService.ProjectSightingDto> listToolSightingProjects(
-            @PathVariable Long id, @RequestParam Long organizationId, org.springframework.security.core.Authentication auth) {
+            @AssetRef Long id, @QueryRef(value = QueryRef.Kind.ORGANIZATION, required = true) Long organizationId, org.springframework.security.core.Authentication auth) {
         orgScope.assertOrgAccess(auth, organizationId);
         return sightingSvc.listProjectsForAsset(id, organizationId);
     }
 
     // ── HTTP Samples (web_endpoint only) ──────────────────────────────────
 
-    @GetMapping("/{id}/http-samples")
+    @Operation(summary = "List http samples", operationId = "listHttpSamples")
+    @GetMapping("/organizations/{orgSlug}/assets/{assetRef}/http-samples")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<WebEndpointHttpSampleDto> listHttpSamples(@PathVariable Long id) {
+    public List<WebEndpointHttpSampleDto> listHttpSamples(@AssetRef Long id) {
         service.assertAccess(id);
         return sampleSvc.listByEndpoint(id);
     }
 
-    @PostMapping("/{id}/http-samples")
+    @Operation(summary = "Create http sample", operationId = "createHttpSample")
+    @PostMapping("/organizations/{orgSlug}/assets/{assetRef}/http-samples")
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public WebEndpointHttpSampleDto createHttpSample(
-        @PathVariable Long id,
-        @RequestBody CreateWebEndpointHttpSampleRequest req
+        @AssetRef Long id,
+        @Valid @RequestBody CreateWebEndpointHttpSampleRequest req
     ) {
         service.assertAccess(id);
         return sampleSvc.create(id, req);
     }
 
-    @PatchMapping("/{id}/http-samples/{sampleId}")
+    @Operation(summary = "Update http sample", operationId = "updateHttpSample")
+    @PatchMapping("/organizations/{orgSlug}/assets/{assetRef}/http-samples/{sampleId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public WebEndpointHttpSampleDto updateHttpSample(
-        @PathVariable Long id,
+        @AssetRef Long id,
         @PathVariable Long sampleId,
-        @RequestBody CreateWebEndpointHttpSampleRequest req
+        @Valid @RequestBody CreateWebEndpointHttpSampleRequest req
     ) {
         service.assertAccess(id); // the sample must belong to this asset (enforced in update)
         return sampleSvc.update(id, sampleId, req);
     }
 
-    @DeleteMapping("/{id}/http-samples/{sampleId}")
+    @Operation(summary = "Delete http sample", operationId = "deleteHttpSample")
+    @DeleteMapping("/organizations/{orgSlug}/assets/{assetRef}/http-samples/{sampleId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public void deleteHttpSample(@PathVariable Long id, @PathVariable Long sampleId) {
+    public void deleteHttpSample(@AssetRef Long id, @PathVariable Long sampleId) {
         service.assertAccess(id);
         sampleSvc.delete(id, sampleId);
     }
@@ -373,7 +406,7 @@ public class AssetController {
     // ── Request records ───────────────────────────────────────────────────
 
     record CreateAssetRequest(
-        @NotNull Long organizationId,
+        @NotNull @com.fasterxml.jackson.annotation.JsonProperty("organization") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.ORGANIZATION) @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Organization code") Long organizationId,
         String code,             // optional — auto-generated from type + identifier if absent
         @NotBlank String type,
         @NotBlank String identifier,

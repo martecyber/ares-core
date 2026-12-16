@@ -1,5 +1,8 @@
 package com.martecyber.ares.organizations.contacts;
 
+import io.swagger.v3.oas.annotations.tags.Tag;
+import io.swagger.v3.oas.annotations.Operation;
+import com.martecyber.ares.common.web.OrgRef;
 import com.martecyber.ares.organizations.contacts.dto.CreateOrganizationContactRequest;
 import com.martecyber.ares.organizations.contacts.dto.OrganizationContactDto;
 import com.martecyber.ares.organizations.contacts.dto.UpdateOrganizationContactRequest;
@@ -14,8 +17,9 @@ import java.util.List;
 
 /** Reusable named email contacts per organization (e.g. "Ticketing") — referenced by
  *  "email_recipients" Rules of Engagement to auto-populate a finding report's To/CC/BCC. */
+@Tag(name = "Organizations")
 @RestController
-@RequestMapping("/api/v1/organizations/{orgId}/contacts")
+@RequestMapping("/api/v1/organizations/{orgSlug}/contacts")
 @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
 public class OrganizationContactController {
 
@@ -27,31 +31,35 @@ public class OrganizationContactController {
         this.orgScope = orgScope;
     }
 
+    @Operation(operationId = "listOrganizationContacts", summary = "List email contacts")
     @GetMapping
-    public List<OrganizationContactDto> list(@PathVariable Long orgId, Authentication auth) {
+    public List<OrganizationContactDto> list(@OrgRef Long orgId, Authentication auth) {
         orgScope.assertOrgAccess(auth, orgId);
         return service.list(orgId);
     }
 
+    @Operation(operationId = "createOrganizationContact", summary = "Add an email contact")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public OrganizationContactDto create(@PathVariable Long orgId, @Valid @RequestBody CreateOrganizationContactRequest req,
+    public OrganizationContactDto create(@OrgRef Long orgId, @Valid @RequestBody CreateOrganizationContactRequest req,
                                           Authentication auth) {
         orgScope.assertOrgAccess(auth, orgId);
         return service.create(orgId, req);
     }
 
-    @PatchMapping("/{id}")
-    public OrganizationContactDto update(@PathVariable Long orgId, @PathVariable Long id,
+    @Operation(operationId = "updateOrganizationContact", summary = "Update an email contact")
+    @PatchMapping("/{contactId}")
+    public OrganizationContactDto update(@OrgRef Long orgId, @PathVariable Long contactId,
                                           @Valid @RequestBody UpdateOrganizationContactRequest req, Authentication auth) {
         orgScope.assertOrgAccess(auth, orgId);
-        return service.update(orgId, id, req);
+        return service.update(orgId, contactId, req);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(operationId = "deleteOrganizationContact", summary = "Delete an email contact")
+    @DeleteMapping("/{contactId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void delete(@PathVariable Long orgId, @PathVariable Long id, Authentication auth) {
+    public void delete(@OrgRef Long orgId, @PathVariable Long contactId, Authentication auth) {
         orgScope.assertOrgAccess(auth, orgId);
-        service.delete(orgId, id);
+        service.delete(orgId, contactId);
     }
 }

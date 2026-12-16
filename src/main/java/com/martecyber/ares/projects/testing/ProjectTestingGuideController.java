@@ -1,5 +1,9 @@
 package com.martecyber.ares.projects.testing;
 
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.martecyber.ares.common.web.ProjectRef;
 import com.martecyber.ares.projects.testing.dto.ProjectTestingGuideDto;
 import com.martecyber.ares.projects.testing.dto.ProjectTestingGuideItemDto;
 import org.springframework.http.HttpStatus;
@@ -9,8 +13,9 @@ import org.springframework.web.bind.annotation.*;
 import java.util.List;
 
 /** Per-project testing checklists (assigned KB guides + item status/notes). */
+@Tag(name = "Projects")
 @RestController
-@RequestMapping("/api/v1/projects/{projectId}/testing-guides")
+@RequestMapping("/api/v1/organizations/{orgSlug}/projects/{projectRef}/testing-guides")
 @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
 public class ProjectTestingGuideController {
 
@@ -23,38 +28,43 @@ public class ProjectTestingGuideController {
         this.service = service;
     }
 
+    @Operation(summary = "List project testing guides", operationId = "listProjectTestingGuides")
     @GetMapping
-    public List<ProjectTestingGuideDto> list(@PathVariable Long projectId) {
+    public List<ProjectTestingGuideDto> list(@ProjectRef Long projectId) {
         orgScope.assertCurrentProjectAccess(projectId);
         return service.list(projectId);
     }
 
+    @Operation(summary = "Assign (project testing guide)", operationId = "assignProjectTestingGuide")
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public ProjectTestingGuideDto assign(@PathVariable Long projectId,
-                                         @RequestBody ProjectTestingGuideService.AssignRequest req) {
+    public ProjectTestingGuideDto assign(@ProjectRef Long projectId,
+                                         @Valid @RequestBody ProjectTestingGuideService.AssignRequest req) {
         orgScope.assertCurrentProjectAccess(projectId);
         return service.assign(projectId, req.guideId());
     }
 
+    @Operation(summary = "Resync (project testing guide)", operationId = "resyncProjectTestingGuide")
     @PostMapping("/{ptgId}/resync")
-    public ProjectTestingGuideDto resync(@PathVariable Long projectId, @PathVariable Long ptgId) {
+    public ProjectTestingGuideDto resync(@ProjectRef Long projectId, @PathVariable Long ptgId) {
         orgScope.assertCurrentProjectAccess(projectId);
         return service.resync(projectId, ptgId);
     }
 
+    @Operation(summary = "Remove (project testing guide)", operationId = "removeProjectTestingGuide")
     @DeleteMapping("/{ptgId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void remove(@PathVariable Long projectId, @PathVariable Long ptgId) {
+    public void remove(@ProjectRef Long projectId, @PathVariable Long ptgId) {
         orgScope.assertCurrentProjectAccess(projectId);
         service.remove(projectId, ptgId);
     }
 
+    @Operation(summary = "Update item (project testing guide)", operationId = "updateItemProjectTestingGuide")
     @PatchMapping("/{ptgId}/items/{itemId}")
-    public ProjectTestingGuideItemDto updateItem(@PathVariable Long projectId,
+    public ProjectTestingGuideItemDto updateItem(@ProjectRef Long projectId,
                                                  @PathVariable Long ptgId,
                                                  @PathVariable Long itemId,
-                                                 @RequestBody ProjectTestingGuideService.ItemPatch patch) {
+                                                 @Valid @RequestBody ProjectTestingGuideService.ItemPatch patch) {
         orgScope.assertCurrentProjectAccess(projectId);
         return service.updateItem(projectId, ptgId, itemId, patch);
     }

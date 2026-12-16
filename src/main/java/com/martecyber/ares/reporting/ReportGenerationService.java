@@ -835,7 +835,7 @@ public class ReportGenerationService {
 
     // ── Template analysis ─────────────────────────────────────────────────────
 
-    public List<Map<String, Object>> analyzeTemplate(Long templateId) throws Exception {
+    public List<TemplateVariableResponse> analyzeTemplate(Long templateId) throws Exception {
         ReportTemplate template = templateRepo.findById(templateId)
             .orElseThrow(() -> NotFoundException.of("report_template", templateId));
         byte[] bytes = storage.get(template.getBucket(), template.getObjectKey());
@@ -900,36 +900,24 @@ public class ReportGenerationService {
             .map(FindingFieldType::getName).collect(Collectors.toSet());
 
         return vars.stream().map(v -> {
-            Map<String, Object> info = new LinkedHashMap<>();
-            info.put("variable", v);
-
             // Exact match, known dot-prefix, or pre-rendered _list variants
             if (systemVars.contains(v)
                     || v.startsWith("organization.") || v.startsWith("report.")
                     || v.startsWith("project.") || v.startsWith("defaultScore.")
                     || v.startsWith("asset.") || v.startsWith("references")) {
-                info.put("type", "system");
-                info.put("resolved", true);
-
+                return new TemplateVariableResponse(v, "system", true, null);
+            }
             // fields.<slug> — report field or finding field
-            } else if (v.startsWith("fields.")) {
+            if (v.startsWith("fields.")) {
                 String slug = v.substring(7);
                 if (reportFieldLabels.containsKey(slug)) {
-                    info.put("type", "report_field");
-                    info.put("fieldLabel", reportFieldLabels.get(slug));
-                } else if (findingFieldSlugs.contains(slug)) {
-                    info.put("type", "report_field");
-                    info.put("fieldLabel", slug);
-                } else {
-                    info.put("type", "unknown");
+                    return new TemplateVariableResponse(v, "report_field", true, reportFieldLabels.get(slug));
                 }
-                info.put("resolved", !info.get("type").equals("unknown"));
-
-            } else {
-                info.put("type", "unknown");
-                info.put("resolved", false);
+                if (findingFieldSlugs.contains(slug)) {
+                    return new TemplateVariableResponse(v, "report_field", true, slug);
+                }
             }
-            return info;
+            return new TemplateVariableResponse(v, "unknown", false, null);
         }).toList();
     }
 

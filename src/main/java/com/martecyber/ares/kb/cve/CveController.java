@@ -1,5 +1,8 @@
 package com.martecyber.ares.kb.cve;
 
+import com.martecyber.ares.jobs.JobQueuedResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.martecyber.ares.common.NotFoundException;
 import com.martecyber.ares.common.PagedResponse;
 import org.springframework.data.domain.Page;
@@ -13,6 +16,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
+@Tag(name = "Knowledge base")
 @RestController
 @RequestMapping("/api/v1/kb/cve")
 public class CveController {
@@ -39,9 +43,10 @@ public class CveController {
         "exploitCount", "exploit_count"
     );
 
+    @Operation(summary = "List cves", operationId = "listCves")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public PagedResponse<CveEntry> list(
+    public PagedResponse<CveEntryResponse> list(
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "50") int size,
         @RequestParam(required = false) List<String> severity,
@@ -60,18 +65,19 @@ public class CveController {
         // When aql is present, discrete filter params are ignored rather than merged (same
         // coexistence rule as /api/v1/detections?aql=...) — also the moment this fixes the
         // pre-existing gap where severity/kev/poc/q could only be applied one at a time.
-        if (aql != null && !aql.isBlank()) return PagedResponse.of(service.findByAql(aql, pageable));
+        if (aql != null && !aql.isBlank()) return PagedResponse.of(service.findByAql(aql, pageable), CveEntryResponse::of);
         if (q != null && !q.isBlank()) {
             var nativePageable = PageRequest.of(page, Math.min(size, 200),
                 Sort.by(dir, CVE_SORT_COLUMNS.getOrDefault(col, "published_at")));
-            return PagedResponse.of(service.search(q, nativePageable));
+            return PagedResponse.of(service.search(q, nativePageable), CveEntryResponse::of);
         }
-        if (severity != null && !severity.isEmpty()) return PagedResponse.of(service.findBySeverityIn(severity, pageable));
-        if (kev != null && !kev.isEmpty()) return PagedResponse.of(service.findByKevSources(kev, pageable));
-        if (poc != null && !poc.isEmpty()) return PagedResponse.of(service.findByPocStatus(poc, pageable));
-        return PagedResponse.of(service.findAll(pageable));
+        if (severity != null && !severity.isEmpty()) return PagedResponse.of(service.findBySeverityIn(severity, pageable), CveEntryResponse::of);
+        if (kev != null && !kev.isEmpty()) return PagedResponse.of(service.findByKevSources(kev, pageable), CveEntryResponse::of);
+        if (poc != null && !poc.isEmpty()) return PagedResponse.of(service.findByPocStatus(poc, pageable), CveEntryResponse::of);
+        return PagedResponse.of(service.findAll(pageable), CveEntryResponse::of);
     }
 
+    @Operation(summary = "Severities (cve)", operationId = "severitiesCve")
     @GetMapping("/severities")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public List<CveService.SeverityDto> severities(@RequestParam List<String> ids) {
@@ -79,6 +85,7 @@ public class CveController {
         return service.resolveSeverities(ids);
     }
 
+    @Operation(summary = "Descriptions", operationId = "descriptions")
     @GetMapping("/descriptions")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public List<CveService.DescriptionDto> descriptions(@RequestParam List<String> ids) {
@@ -86,27 +93,31 @@ public class CveController {
         return service.resolveDescriptions(ids);
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get cve", operationId = "getCve")
+    @GetMapping("/{cveId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public CveEntry get(@PathVariable String id) {
-        return service.findById(id).orElseThrow(() -> new NotFoundException("CVE not found: " + id));
+    public CveEntryResponse get(@PathVariable("cveId") String id) {
+        return CveEntryResponse.of(service.findById(id).orElseThrow(() -> new NotFoundException("CVE not found: " + id)));
     }
 
+    @Operation(summary = "Stats (cve)", operationId = "statsCve")
     @GetMapping("/stats")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public CveService.SyncStats stats() { return service.stats(); }
 
+    @Operation(summary = "Sync (cve)", operationId = "syncCve")
     @PostMapping("/sync")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Map<String, Object>> sync() {
+    public ResponseEntity<JobQueuedResponse> sync() {
         Long jobId = service.triggerSync();
-        return ResponseEntity.accepted().body(Map.of("jobId", jobId, "status", "queued"));
+        return ResponseEntity.accepted().body(new JobQueuedResponse(jobId, "queued"));
     }
 
+    @Operation(summary = "Sync full (cve)", operationId = "syncFullCve")
     @PostMapping("/sync/full")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Map<String, Object>> syncFull() {
+    public ResponseEntity<JobQueuedResponse> syncFull() {
         Long jobId = service.triggerFullSync();
-        return ResponseEntity.accepted().body(Map.of("jobId", jobId, "status", "queued"));
+        return ResponseEntity.accepted().body(new JobQueuedResponse(jobId, "queued"));
     }
 }

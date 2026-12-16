@@ -38,8 +38,8 @@ public class AgentDistController {
 
     /** Public — UI uses this to highlight outdated agents in the inventory table. */
     @GetMapping(value = "/version", produces = "application/json")
-    public java.util.Map<String, String> version() {
-        return java.util.Map.of("latest", platformVersions.agent());
+    public AgentVersionResponse version() {
+        return new AgentVersionResponse(platformVersions.agent());
     }
 
     /**
@@ -47,16 +47,10 @@ public class AgentDistController {
      * `.py` and `.zip` always work (pure Java). `.deb`/`.rpm` need fpm, `.exe` needs NSIS.
      */
     @GetMapping(value = "/formats", produces = "application/json")
-    public java.util.Map<String, Boolean> formats() {
+    public AgentFormatsResponse formats() {
         boolean fpm  = packages.hasFpm();
         boolean nsis = packages.hasNsis();
-        return java.util.Map.of(
-            "py",  true,
-            "zip", true,
-            "deb", fpm,
-            "rpm", fpm,
-            "exe", nsis
-        );
+        return new AgentFormatsResponse(true, true, fpm, fpm, nsis);
     }
 
     @GetMapping(value = "/ares_agent.py", produces = "text/x-python")

@@ -1,5 +1,7 @@
 package com.martecyber.ares.startup;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -11,6 +13,7 @@ import org.springframework.web.bind.annotation.RestController;
  * re-run without restarting the whole app — e.g. to verify the Markdown migration
  * actually executed, or to re-run it after fixing a data edge case it missed.
  */
+@Tag(name = "Platform")
 @RestController
 @RequestMapping("/api/v1/maintenance")
 public class MaintenanceController {
@@ -27,6 +30,7 @@ public class MaintenanceController {
                                          MarkdownMigrationService.BacktickUnescapeResult backtickUnescape) {
     }
 
+    @Operation(summary = "Migrate markdown", operationId = "migrateMarkdown")
     @PostMapping("/migrate-markdown")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
     public MigrateMarkdownResult migrateMarkdown() {

@@ -225,8 +225,8 @@ class ImportServiceTest {
         var tools = service.listAvailableTools();
 
         assertEquals(1, tools.size());
-        assertEquals("nmap", tools.get(0).get("toolId"));
-        assertEquals("Nmap", tools.get(0).get("displayName"));
+        assertEquals("nmap", tools.get(0).toolId());
+        assertEquals("Nmap", tools.get(0).displayName());
     }
 
     // ── runImport: guard clauses ─────────────────────────────────────────────

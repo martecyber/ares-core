@@ -1,5 +1,11 @@
 package com.martecyber.ares.workflows;
 
+import com.martecyber.ares.common.ConfiguredResponse;
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.martecyber.ares.common.web.ProjectRef;
+import com.martecyber.ares.common.web.OrgRef;
+import io.swagger.v3.oas.annotations.Operation;
 import com.martecyber.ares.common.NotFoundException;
 import com.martecyber.ares.common.PagedResponse;
 import com.martecyber.ares.users.OrgScopeService;
@@ -23,6 +29,7 @@ import java.util.Map;
  * checked) — same routing/permission shape as {@code MessagingBindingController}/{@code
  * PlatformBindingController}.
  */
+@Tag(name = "Workflows")
 @RestController
 public class WorkflowController {
 
@@ -46,6 +53,7 @@ public class WorkflowController {
 
     // ── Platform-scoped ────────────────────────────────────────────
 
+    @Operation(summary = "List platform", operationId = "listPlatformWorkflow")
     @GetMapping("/api/v1/admin/workflows")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
     public List<WorkflowDto> listPlatform() {
@@ -53,9 +61,10 @@ public class WorkflowController {
             .map(this::dto).toList();
     }
 
+    @Operation(summary = "Create platform", operationId = "createPlatformWorkflow")
     @PostMapping("/api/v1/admin/workflows")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<WorkflowDto> createPlatform(@RequestBody CreateWorkflowRequest req, Authentication auth) {
+    public ResponseEntity<WorkflowDto> createPlatform(@Valid @RequestBody CreateWorkflowRequest req, Authentication auth) {
         WorkflowSaveResult result = workflowService.create(WorkflowScope.PLATFORM, WorkflowScope.PLATFORM_SCOPE_ID,
             requireName(req), req.description(), req.graphDefinition(), currentUserId(auth));
         return ResponseEntity.status(HttpStatus.CREATED).body(dto(result));
@@ -63,16 +72,18 @@ public class WorkflowController {
 
     // ── Org-scoped ─────────────────────────────────────────────────
 
-    @GetMapping("/api/v1/organizations/{orgId}/workflows")
+    @Operation(operationId = "listOrganizationWorkflows", summary = "List the organization workflows")
+    @GetMapping("/api/v1/organizations/{orgSlug}/workflows")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<WorkflowDto> listForOrg(@PathVariable Long orgId, Authentication auth) {
+    public List<WorkflowDto> listForOrg(@OrgRef Long orgId, Authentication auth) {
         orgScope.assertOrgAccess(auth, orgId);
         return workflowService.listByScope(WorkflowScope.ORGANIZATION, orgId).stream().map(this::dto).toList();
     }
 
-    @PostMapping("/api/v1/organizations/{orgId}/workflows")
+    @Operation(operationId = "createOrganizationWorkflow", summary = "Create an organization workflow")
+    @PostMapping("/api/v1/organizations/{orgSlug}/workflows")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<WorkflowDto> createForOrg(@PathVariable Long orgId, @RequestBody CreateWorkflowRequest req,
+    public ResponseEntity<WorkflowDto> createForOrg(@OrgRef Long orgId, @Valid @RequestBody CreateWorkflowRequest req,
                                                      Authentication auth) {
         orgScope.assertOrgAccess(auth, orgId);
         WorkflowSaveResult result = workflowService.create(WorkflowScope.ORGANIZATION, orgId,
@@ -82,16 +93,18 @@ public class WorkflowController {
 
     // ── Project-scoped ─────────────────────────────────────────────
 
-    @GetMapping("/api/v1/projects/{engId}/workflows")
+    @Operation(summary = "List for project", operationId = "listForProject")
+    @GetMapping("/api/v1/organizations/{orgSlug}/projects/{projectRef}/workflows")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<WorkflowDto> listForProject(@PathVariable Long engId, Authentication auth) {
+    public List<WorkflowDto> listForProject(@ProjectRef Long engId, Authentication auth) {
         orgScope.assertProjectAccess(auth, engId);
         return workflowService.listByScope(WorkflowScope.PROJECT, engId).stream().map(this::dto).toList();
     }
 
-    @PostMapping("/api/v1/projects/{engId}/workflows")
+    @Operation(summary = "Create for project", operationId = "createForProject")
+    @PostMapping("/api/v1/organizations/{orgSlug}/projects/{projectRef}/workflows")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<WorkflowDto> createForProject(@PathVariable Long engId, @RequestBody CreateWorkflowRequest req,
+    public ResponseEntity<WorkflowDto> createForProject(@ProjectRef Long engId, @Valid @RequestBody CreateWorkflowRequest req,
                                                          Authentication auth) {
         orgScope.assertProjectAccess(auth, engId);
         WorkflowSaveResult result = workflowService.create(WorkflowScope.PROJECT, engId,
@@ -102,6 +115,7 @@ public class WorkflowController {
     /** Distinct topics ACTION_CALL_WORKFLOW's editor can autocomplete for a workflow being edited
      *  in this scope — deliberately takes scopeKind/scopeId rather than a workflow id, so it works
      *  before the workflow being edited has ever been saved. */
+    @Operation(summary = "Reachable topics", operationId = "reachableTopics")
     @GetMapping("/api/v1/workflows/topics")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<String> reachableTopics(@RequestParam String scopeKind, @RequestParam Long scopeId, Authentication auth) {
@@ -120,6 +134,7 @@ public class WorkflowController {
      *  {@code IntegrationActionHandler} type whose {@code supportedScopes()} includes this scope
      *  (Caido is project-only, KB sync platform-only, Shodan org-only — see each handler), each
      *  carrying the actions it supports and the instances usable from this scope. */
+    @Operation(summary = "Integration action catalog", operationId = "integrationActionCatalog")
     @GetMapping("/api/v1/workflows/integration-actions")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<IntegrationActionCatalogEntry> integrationActionCatalog(
@@ -141,25 +156,28 @@ public class WorkflowController {
 
     // ── Shared (id alone is unambiguous once access is checked) ────
 
-    @GetMapping("/api/v1/workflows/{id}")
+    @Operation(summary = "Get workflow", operationId = "getWorkflow")
+    @GetMapping("/api/v1/workflows/{workflowId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public WorkflowDto get(@PathVariable Long id, Authentication auth) {
+    public WorkflowDto get(@PathVariable("workflowId") Long id, Authentication auth) {
         Workflow wf = workflowService.get(id);
         assertWorkflowAccess(auth, wf);
         return dto(wf);
     }
 
-    @PatchMapping("/api/v1/workflows/{id}")
+    @Operation(summary = "Update workflow", operationId = "updateWorkflow")
+    @PatchMapping("/api/v1/workflows/{workflowId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public WorkflowDto update(@PathVariable Long id, @RequestBody UpdateWorkflowRequest req, Authentication auth) {
+    public WorkflowDto update(@PathVariable("workflowId") Long id, @Valid @RequestBody UpdateWorkflowRequest req, Authentication auth) {
         Workflow wf = workflowService.get(id);
         assertWorkflowAccess(auth, wf);
         return dto(workflowService.update(id, req.name(), req.description(), req.status(), req.graphDefinition()));
     }
 
-    @DeleteMapping("/api/v1/workflows/{id}")
+    @Operation(summary = "Delete workflow", operationId = "deleteWorkflow")
+    @DeleteMapping("/api/v1/workflows/{workflowId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<Void> delete(@PathVariable Long id, Authentication auth) {
+    public ResponseEntity<Void> delete(@PathVariable("workflowId") Long id, Authentication auth) {
         Workflow wf = workflowService.get(id);
         assertWorkflowAccess(auth, wf);
         workflowService.delete(id);
@@ -169,10 +187,11 @@ public class WorkflowController {
     /** Fires a MANUAL trigger now. {@code body} is optional extra trigger context (e.g.
      *  {@code entityType}/{@code entityId} to bind a CONDITION node against a real entity while
      *  testing a workflow before it has a real EVENT trigger wired). */
-    @PostMapping("/api/v1/workflows/{id}/triggers/{triggerId}/run")
+    @Operation(summary = "Run manual trigger", operationId = "runManualTrigger")
+    @PostMapping("/api/v1/workflows/{workflowId}/triggers/{triggerId}/run")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public RunDto runManualTrigger(@PathVariable Long id, @PathVariable Long triggerId,
-                                    @RequestBody(required = false) Map<String, Object> body, Authentication auth) {
+    public RunDto runManualTrigger(@PathVariable("workflowId") Long id, @PathVariable Long triggerId,
+                                    @Valid @RequestBody(required = false) Map<String, Object> body, Authentication auth) {
         Workflow wf = workflowService.get(id);
         assertWorkflowAccess(auth, wf);
         WorkflowTrigger trigger = workflowService.triggersFor(id).stream()
@@ -187,17 +206,19 @@ public class WorkflowController {
 
     /** Decrypted webhook URL/secret for a TRIGGER_WEBHOOK node — the editor UI shows this so the
      *  admin can configure the external caller (GitHub, a monitoring system, ...). */
-    @GetMapping("/api/v1/workflows/{id}/webhook/{nodeId}")
+    @Operation(summary = "Get webhook info", operationId = "getWebhookInfo")
+    @GetMapping("/api/v1/workflows/{workflowId}/webhook/{nodeId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public WorkflowService.WebhookInfo getWebhookInfo(@PathVariable Long id, @PathVariable String nodeId, Authentication auth) {
+    public WorkflowService.WebhookInfo getWebhookInfo(@PathVariable("workflowId") Long id, @PathVariable String nodeId, Authentication auth) {
         Workflow wf = workflowService.get(id);
         assertWorkflowAccess(auth, wf);
         return workflowService.getWebhookInfo(id, nodeId);
     }
 
-    @PostMapping("/api/v1/workflows/{id}/webhook/{nodeId}/regenerate-secret")
+    @Operation(summary = "Regenerate webhook secret", operationId = "regenerateWebhookSecret")
+    @PostMapping("/api/v1/workflows/{workflowId}/webhook/{nodeId}/regenerate-secret")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public WorkflowService.WebhookInfo regenerateWebhookSecret(@PathVariable Long id, @PathVariable String nodeId, Authentication auth) {
+    public WorkflowService.WebhookInfo regenerateWebhookSecret(@PathVariable("workflowId") Long id, @PathVariable String nodeId, Authentication auth) {
         Workflow wf = workflowService.get(id);
         assertWorkflowAccess(auth, wf);
         return workflowService.regenerateWebhookSecret(id, nodeId);
@@ -205,40 +226,44 @@ public class WorkflowController {
 
     /** Whether an ACTION_WEBHOOK_CALL node has a signing secret configured — never returns the
      *  plaintext, since it's write-only (the admin authored it to match an external system). */
-    @GetMapping("/api/v1/workflows/{id}/outbound-secret/{nodeId}")
+    @Operation(summary = "Get outbound webhook secret status", operationId = "getOutboundWebhookSecretStatus")
+    @GetMapping("/api/v1/workflows/{workflowId}/outbound-secret/{nodeId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Map<String, Boolean> getOutboundWebhookSecretStatus(@PathVariable Long id, @PathVariable String nodeId, Authentication auth) {
+    public ConfiguredResponse getOutboundWebhookSecretStatus(@PathVariable("workflowId") Long id, @PathVariable String nodeId, Authentication auth) {
         Workflow wf = workflowService.get(id);
         assertWorkflowAccess(auth, wf);
-        return Map.of("configured", workflowService.hasOutboundWebhookSecret(id, nodeId));
+        return new ConfiguredResponse(workflowService.hasOutboundWebhookSecret(id, nodeId));
     }
 
-    @PutMapping("/api/v1/workflows/{id}/outbound-secret/{nodeId}")
+    @Operation(summary = "Set outbound webhook secret", operationId = "setOutboundWebhookSecret")
+    @PutMapping("/api/v1/workflows/{workflowId}/outbound-secret/{nodeId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Map<String, Boolean> setOutboundWebhookSecret(@PathVariable Long id, @PathVariable String nodeId,
-                                                           @RequestBody Map<String, String> body, Authentication auth) {
+    public ConfiguredResponse setOutboundWebhookSecret(@PathVariable("workflowId") Long id, @PathVariable String nodeId,
+                                                           @Valid @RequestBody WebhookSecretRequest body, Authentication auth) {
         Workflow wf = workflowService.get(id);
         assertWorkflowAccess(auth, wf);
-        String secret = body.get("secret");
+        String secret = body.secret();
         if (secret == null || secret.isBlank()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "'secret' is required");
         }
         workflowService.setOutboundWebhookSecret(id, nodeId, secret);
-        return Map.of("configured", true);
+        return new ConfiguredResponse(true);
     }
 
-    @DeleteMapping("/api/v1/workflows/{id}/outbound-secret/{nodeId}")
+    @Operation(summary = "Clear outbound webhook secret", operationId = "clearOutboundWebhookSecret")
+    @DeleteMapping("/api/v1/workflows/{workflowId}/outbound-secret/{nodeId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<Void> clearOutboundWebhookSecret(@PathVariable Long id, @PathVariable String nodeId, Authentication auth) {
+    public ResponseEntity<Void> clearOutboundWebhookSecret(@PathVariable("workflowId") Long id, @PathVariable String nodeId, Authentication auth) {
         Workflow wf = workflowService.get(id);
         assertWorkflowAccess(auth, wf);
         workflowService.clearOutboundWebhookSecret(id, nodeId);
         return ResponseEntity.noContent().build();
     }
 
-    @GetMapping("/api/v1/workflows/{id}/runs")
+    @Operation(summary = "List runs (workflow)", operationId = "listRunsWorkflow")
+    @GetMapping("/api/v1/workflows/{workflowId}/runs")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public PagedResponse<RunDto> listRuns(@PathVariable Long id, @RequestParam(defaultValue = "0") int page,
+    public PagedResponse<RunDto> listRuns(@PathVariable("workflowId") Long id, @RequestParam(defaultValue = "0") int page,
                                            @RequestParam(defaultValue = "20") int size, Authentication auth) {
         Workflow wf = workflowService.get(id);
         assertWorkflowAccess(auth, wf);
@@ -246,9 +271,10 @@ public class WorkflowController {
         return PagedResponse.of(runRepo.findByWorkflowIdOrderByStartedAtDesc(id, pageable), RunDto::from);
     }
 
-    @GetMapping("/api/v1/workflows/{id}/runs/{runId}")
+    @Operation(summary = "Get run (workflow)", operationId = "getRunWorkflow")
+    @GetMapping("/api/v1/workflows/{workflowId}/runs/{runId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public RunDetailDto getRun(@PathVariable Long id, @PathVariable Long runId, Authentication auth) {
+    public RunDetailDto getRun(@PathVariable("workflowId") Long id, @PathVariable Long runId, Authentication auth) {
         Workflow wf = workflowService.get(id);
         assertWorkflowAccess(auth, wf);
         WorkflowRun run = runRepo.findById(runId).orElseThrow(() -> NotFoundException.of("workflow run", runId));

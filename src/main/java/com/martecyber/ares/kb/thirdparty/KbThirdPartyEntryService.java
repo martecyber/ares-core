@@ -60,9 +60,10 @@ public class KbThirdPartyEntryService {
         return saved;
     }
 
-    public void toggle(Long id) {
+    public void setEnabled(Long id, boolean enabled) {
         KbThirdPartyEntry entry = repo.findById(id).orElseThrow(() -> NotFoundException.of("kb_third_party_entry", id));
-        entry.setEnabled(!entry.isEnabled());
+        if (entry.isEnabled() == enabled) return;
+        entry.setEnabled(enabled);
         repo.save(entry);
         classifier.invalidateThirdPartyCache();
         // Only re-enabling matters here — disabling doesn't create new matches, and

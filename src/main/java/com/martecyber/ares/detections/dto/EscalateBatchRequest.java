@@ -16,10 +16,10 @@ import java.util.List;
 public record EscalateBatchRequest(
     @NotEmpty List<Long> detectionIds,
     String findingMode,
-    Long findingId,
+    @com.fasterxml.jackson.annotation.JsonProperty("finding") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.FINDING) @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Finding code") Long findingId,
     String findingTitle,
     String findingSeverity,
-    Long projectId,
+    @com.fasterxml.jackson.annotation.JsonProperty("project") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.PROJECT) @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Project code") Long projectId,
     String affectionMode,
     Long affectionId,
     String affectionTitle,

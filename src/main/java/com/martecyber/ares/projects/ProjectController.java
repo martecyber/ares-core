@@ -1,5 +1,11 @@
 package com.martecyber.ares.projects;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.martecyber.ares.common.web.QueryRef;
+import com.martecyber.ares.common.web.AssetRef;
+import com.martecyber.ares.common.EntityCodes;
+import com.martecyber.ares.common.web.ProjectRef;
 import com.martecyber.ares.assets.AssetRelationshipService;
 import com.martecyber.ares.assets.AssetRepository;
 import com.martecyber.ares.common.PagedResponse;
@@ -21,8 +27,9 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "Projects")
 @RestController
-@RequestMapping("/api/v1/projects")
+@RequestMapping("/api/v1")
 public class ProjectController {
 
     private final ProjectService service;
@@ -37,12 +44,16 @@ public class ProjectController {
     private final AssetRelationshipService relSvc;
     private final OrgScopeService orgScope;
 
+    private final com.martecyber.ares.organizations.OrganizationRepository organizations;
+
     public ProjectController(ProjectService service, ProjectAssetAccessService assetAccessSvc,
                              ScopeEntryAssetDeriver deriver, AssetScopeClassifier classifier,
                              ScopeClassifyScheduler scheduler,
                              AssetImportHelper assetHelper, AssetRepository assetRepo,
                              ProjectRepository projectRepo, MonitorStatsService monitorStats,
-                             AssetRelationshipService relSvc, OrgScopeService orgScope) {
+                             AssetRelationshipService relSvc, OrgScopeService orgScope,
+                             com.martecyber.ares.organizations.OrganizationRepository organizations) {
+        this.organizations = organizations;
         this.orgScope = orgScope;
         this.service = service;
         this.assetAccessSvc = assetAccessSvc;
@@ -69,7 +80,8 @@ public class ProjectController {
     public record ManualAssetRequest(String type, String identifier, Map<String, Object> metadata, String hostSubtype,
                                       List<String> hostnames, String displayName) {}
 
-    @GetMapping("/schedule")
+    @Operation(summary = "Schedule (project)", operationId = "scheduleProject")
+    @GetMapping("/projects/schedule")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<ProjectDto> schedule(
         @RequestParam String start,
@@ -82,21 +94,23 @@ public class ProjectController {
             .toList();
     }
 
-    @GetMapping("/preview-code")
+    @Operation(summary = "Preview code (project)", operationId = "previewCodeProject")
+    @GetMapping("/projects/preview-code")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Map<String, String> previewCode(
-        @RequestParam Long organizationId,
+    public ProjectCodeResponse previewCode(
+        @QueryRef(value = QueryRef.Kind.ORGANIZATION, required = true) Long organizationId,
         @RequestParam(required = false) Long typeId,
         Authentication auth
     ) {
         orgScope.assertOrgAccess(auth, organizationId);
-        return Map.of("code", service.previewCode(organizationId, typeId));
+        return new ProjectCodeResponse(service.previewCode(organizationId, typeId));
     }
 
-    @GetMapping
+    @Operation(summary = "List projects", operationId = "listProjects")
+    @GetMapping("/projects")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public PagedResponse<ProjectDto> list(
-        @RequestParam(required = false) Long organizationId,
+        @QueryRef(QueryRef.Kind.ORGANIZATION) Long organizationId,
         @RequestParam(required = false) String status,
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "50") int size,
@@ -105,131 +119,151 @@ public class ProjectController {
         return PagedResponse.of(service.list(organizationId, status, page, size, auth), e -> e);
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get project", operationId = "getProject")
+    @GetMapping("/organizations/{orgSlug}/projects/{projectRef}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public ProjectDto get(@PathVariable Long id, Authentication auth) {
+    public ProjectDto get(@ProjectRef Long id, Authentication auth) {
         return service.get(id, auth);
     }
 
-    @PostMapping
+    @Operation(summary = "Create project", operationId = "createProject")
+    @PostMapping("/projects")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public ResponseEntity<ProjectDto> create(@Valid @RequestBody CreateProjectRequest req, Authentication auth) {
         orgScope.assertOrgAccess(auth, req.organizationId());
         ProjectDto created = service.create(req);
-        return ResponseEntity.created(URI.create("/api/v1/projects/" + created.id())).body(created);
+        String slug = organizations.findById(created.organizationId()).orElseThrow().getSlug();
+        String ref = created.code().substring(EntityCodes.orgPrefix(slug).length() + 1);
+        return ResponseEntity.created(URI.create(
+            "/api/v1/organizations/" + slug + "/projects/" + ref.toLowerCase(java.util.Locale.ROOT))).body(created);
     }
 
-    @PatchMapping("/{id}")
+    @Operation(summary = "Update project", operationId = "updateProject")
+    @PatchMapping("/organizations/{orgSlug}/projects/{projectRef}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ProjectDto update(@PathVariable Long id, @Valid @RequestBody UpdateProjectRequest req) {
+    public ProjectDto update(@ProjectRef Long id, @Valid @RequestBody UpdateProjectRequest req) {
         return service.update(id, req);
     }
 
-    @PostMapping("/{id}/complete")
+    @Operation(summary = "Complete (project)", operationId = "completeProject")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/complete")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ProjectDto complete(@PathVariable Long id) {
+    public ProjectDto complete(@ProjectRef Long id) {
         checkProject(id);
         return service.complete(id);
     }
 
-    @PostMapping("/{id}/reopen")
+    @Operation(summary = "Reopen (project)", operationId = "reopenProject")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/reopen")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ProjectDto reopen(@PathVariable Long id) {
+    public ProjectDto reopen(@ProjectRef Long id) {
         return service.reopen(id);
     }
 
-    @PostMapping("/{id}/approve-iteration")
+    @Operation(summary = "Approve iteration", operationId = "approveIteration")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/approve-iteration")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ProjectDto approveIteration(@PathVariable Long id) {
+    public ProjectDto approveIteration(@ProjectRef Long id) {
         checkProject(id);
         return service.approveIteration(id);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete project", operationId = "deleteProject")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@ProjectRef Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/{id}/scope")
+    @Operation(summary = "Add scope (project)", operationId = "addScopeProject")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/scope")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<List<ScopeEntryDto>> addScope(@PathVariable Long id, @Valid @RequestBody AddScopeEntryRequest req) {
+    public ResponseEntity<List<ScopeEntryDto>> addScope(@ProjectRef Long id, @Valid @RequestBody AddScopeEntryRequest req) {
         checkProject(id);
         List<ScopeEntryDto> entries = service.addScopeEntries(id, req);
         return ResponseEntity.status(org.springframework.http.HttpStatus.CREATED).body(entries);
     }
 
-    @DeleteMapping("/{id}/scope/{entryId}")
+    @Operation(summary = "Remove scope (project)", operationId = "removeScopeProject")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}/scope/{entryId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<Void> removeScope(@PathVariable Long id, @PathVariable Long entryId) {
+    public ResponseEntity<Void> removeScope(@ProjectRef Long id, @PathVariable Long entryId) {
         checkProject(id);
         service.removeScopeEntry(id, entryId);
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/{id}/scope/derive")
+    @Operation(summary = "Derive assets from scope", operationId = "deriveAssetsFromScope")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/scope/derive")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Map<String, Integer> deriveAssetsFromScope(@PathVariable Long id) {
+    public DeriveAssetsResponse deriveAssetsFromScope(@ProjectRef Long id) {
         checkProject(id);
         ScopeEntryAssetDeriver.DeriveResult result = deriver.deriveAll(id);
-        return Map.of("derived", result.derived(), "skipped", result.skipped());
+        return new DeriveAssetsResponse(result.derived(), result.skipped());
     }
 
-    @PostMapping("/{id}/members")
+    @Operation(summary = "Add member (project)", operationId = "addMemberProject")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/members")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<ProjectDto.MemberDto> addMember(@PathVariable Long id, @Valid @RequestBody AddMemberRequest req) {
+    public ResponseEntity<ProjectDto.MemberDto> addMember(@ProjectRef Long id, @Valid @RequestBody AddMemberRequest req) {
         ProjectDto.MemberDto member = service.addMember(id, req);
         return ResponseEntity.status(HttpStatus.CREATED).body(member);
     }
 
-    @DeleteMapping("/{id}/members/{userId}")
+    @Operation(summary = "Remove member (project)", operationId = "removeMemberProject")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}/members/{userId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> removeMember(@PathVariable Long id, @PathVariable Long userId,
+    public ResponseEntity<Void> removeMember(@ProjectRef Long id, @PathVariable Long userId,
                                              @org.springframework.web.bind.annotation.RequestParam String role) {
         service.removeMember(id, userId, role);
         return ResponseEntity.noContent().build();
     }
 
-    @GetMapping("/{id}/my-role")
+    @Operation(summary = "Get my role (project)", operationId = "getMyRoleProject")
+    @GetMapping("/organizations/{orgSlug}/projects/{projectRef}/my-role")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public java.util.Map<String, String> getMyRole(@PathVariable Long id) {
+    public ProjectRoleResponse getMyRole(@ProjectRef Long id) {
         checkProject(id);
         String role = service.getMyProjectRole(id);
-        return java.util.Map.of("role", role != null ? role : "");
+        return new ProjectRoleResponse(role != null ? role : "");
     }
 
-    @GetMapping("/{id}/assets")
+    @Operation(summary = "List assets (project)", operationId = "listAssetsProject")
+    @GetMapping("/organizations/{orgSlug}/projects/{projectRef}/assets")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<Long> listAssets(@PathVariable Long id) {
+    public List<Long> listAssets(@ProjectRef Long id) {
         checkProject(id);
         return assetAccessSvc.listAssetIds(id);
     }
 
-    @PostMapping("/{id}/assets/{assetId}")
+    @Operation(summary = "Add asset (project)", operationId = "addAssetProject")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/assets/{assetRef}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public void addAsset(@PathVariable Long id, @PathVariable Long assetId) {
+    public void addAsset(@ProjectRef Long id, @AssetRef Long assetId) {
         checkProject(id);
         assetAccessSvc.add(id, assetId);
     }
 
-    @DeleteMapping("/{id}/assets/{assetId}")
+    @Operation(summary = "Remove asset (project)", operationId = "removeAssetProject")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}/assets/{assetRef}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public void removeAsset(@PathVariable Long id, @PathVariable Long assetId) {
+    public void removeAsset(@ProjectRef Long id, @AssetRef Long assetId) {
         checkProject(id);
         assetAccessSvc.remove(id, assetId);
     }
 
     /** Hides a relationship from this project's graph — the relationship itself (org-wide)
      *  is untouched, unlike {@code DELETE /assets/{id}/relationships} which is a hard delete. */
-    @DeleteMapping("/{id}/relationships")
+    @Operation(summary = "Hide relationship", operationId = "hideRelationship")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}/relationships")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public void hideRelationship(@PathVariable Long id,
-                                  @RequestParam Long fromAssetId,
-                                  @RequestParam Long toAssetId,
+    public void hideRelationship(@ProjectRef Long id,
+                                  @QueryRef(value = QueryRef.Kind.ASSET, name = "from", required = true) Long fromAssetId,
+                                  @QueryRef(value = QueryRef.Kind.ASSET, name = "to", required = true) Long toAssetId,
                                   @RequestParam String linkType) {
         checkProject(id);
         relSvc.hideForProject(id, fromAssetId, toAssetId, linkType);
@@ -241,10 +275,11 @@ public class ProjectController {
      * otherwise a new asset is created. Either way the asset is linked to the project.
      * Returns the asset data plus a `created` flag indicating whether a new asset was made.
      */
-    @PostMapping("/{id}/assets/manual")
+    @Operation(summary = "Add asset manually", operationId = "addAssetManually")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/assets/manual")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Map<String, Object> addAssetManually(@PathVariable Long id,
-                                                 @RequestBody ManualAssetRequest req) {
+    public ManualAssetResponse addAssetManually(@ProjectRef Long id,
+                                                 @Valid @RequestBody ManualAssetRequest req) {
         checkProject(id);
         Project project = projectRepo.findById(id)
             .orElseThrow(() -> com.martecyber.ares.common.NotFoundException.of("project", id));
@@ -286,52 +321,50 @@ public class ProjectController {
             assetRepo.save(asset);
         }
 
-        return Map.of(
-            "id",         asset.getId(),
-            "code",       asset.getCode() != null ? asset.getCode() : "",
-            "type",       asset.getType(),
-            "identifier", asset.getIdentifier(),
-            "created",    !existed
-        );
+        return new ManualAssetResponse(asset.getId(), asset.getCode() != null ? asset.getCode() : "", asset.getType(), asset.getIdentifier(), !existed);
     }
 
     // ── Scope classification ───────────────────────────────────────────────
 
     /** Schedules an async scope reclassification. Returns 202 immediately. */
-    @PostMapping("/{id}/classify-scope")
+    @Operation(summary = "Classify scope", operationId = "classifyScope")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/classify-scope")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<Map<String, Boolean>> classifyScope(@PathVariable Long id) {
+    public ResponseEntity<ScheduledResponse> classifyScope(@ProjectRef Long id) {
         checkProject(id);
         scheduler.schedule(id);
-        return ResponseEntity.accepted().body(Map.of("scheduled", true));
+        return ResponseEntity.accepted().body(new ScheduledResponse(true));
     }
 
     /** Polls whether a scope classification is currently running for this project. */
-    @GetMapping("/{id}/classify-scope/status")
+    @Operation(summary = "Classify scope status", operationId = "classifyScopeStatus")
+    @GetMapping("/organizations/{orgSlug}/projects/{projectRef}/classify-scope/status")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Map<String, Boolean> classifyScopeStatus(@PathVariable Long id) {
+    public RunningResponse classifyScopeStatus(@ProjectRef Long id) {
         checkProject(id);
-        return Map.of("running", scheduler.isClassifying(id));
+        return new RunningResponse(scheduler.isClassifying(id));
     }
 
     /** Returns scope status for every asset in the project (assetId → {status, override}). */
-    @GetMapping("/{id}/scope-status")
+    @Operation(summary = "Get scope statuses", operationId = "getScopeStatuses")
+    @GetMapping("/organizations/{orgSlug}/projects/{projectRef}/scope-status")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Map<Long, ScopeStatusDto> getScopeStatuses(@PathVariable Long id) {
+    public Map<Long, ScopeStatusDto> getScopeStatuses(@ProjectRef Long id) {
         checkProject(id);
         return assetAccessSvc.getScopeStatuses(id);
     }
 
     /** Manually override the scope status for one asset. Sets override=true. */
-    @PatchMapping("/{id}/scope-status/{assetId}")
+    @Operation(summary = "Set override (project)", operationId = "setOverrideProject")
+    @PatchMapping("/organizations/{orgSlug}/projects/{projectRef}/scope-status/{assetRef}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public ScopeStatusDto setOverride(
-        @PathVariable Long id,
-        @PathVariable Long assetId,
-        @RequestBody Map<String, String> body
+        @ProjectRef Long id,
+        @AssetRef Long assetId,
+        @Valid @RequestBody ScopeOverrideRequest body
     ) {
         checkProject(id);
-        String status = body.get("status");
+        String status = body.status();
         if (!java.util.Set.of(AssetScopeClassifier.IN_SCOPE, AssetScopeClassifier.OUT_OF_SCOPE, AssetScopeClassifier.INDETERMINATE).contains(status)) {
             throw new IllegalArgumentException("Invalid status: " + status);
         }
@@ -339,51 +372,52 @@ public class ProjectController {
     }
 
     /** Clears manual override — the classifier may update this asset on next run. */
-    @DeleteMapping("/{id}/scope-status/{assetId}/override")
+    @Operation(summary = "Clear override", operationId = "clearOverride")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}/scope-status/{assetRef}/override")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public void clearOverride(@PathVariable Long id, @PathVariable Long assetId) {
+    public void clearOverride(@ProjectRef Long id, @AssetRef Long assetId) {
         checkProject(id);
         assetAccessSvc.clearOverride(id, assetId);
     }
 
     /** Explains why an asset has its current scope status (direct matches + propagation sources). */
-    @GetMapping("/{id}/assets/{assetId}/scope-explain")
+    @Operation(summary = "Explain scope", operationId = "explainScope")
+    @GetMapping("/organizations/{orgSlug}/projects/{projectRef}/assets/{assetRef}/scope-explain")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public com.martecyber.ares.projects.dto.ScopeExplainDto explainScope(
-        @PathVariable Long id, @PathVariable Long assetId) {
+        @ProjectRef Long id, @AssetRef Long assetId) {
         checkProject(id);
         return classifier.explainScope(id, assetId);
     }
 
     // ── Iterations ──────────────────────────────────────────────────────────────
 
-    @GetMapping("/{id}/iterations")
+    @Operation(summary = "List iterations", operationId = "listIterations")
+    @GetMapping("/organizations/{orgSlug}/projects/{projectRef}/iterations")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<ProjectService.ProjectIterationDto> listIterations(@PathVariable Long id) {
+    public List<ProjectService.ProjectIterationDto> listIterations(@ProjectRef Long id) {
         checkProject(id);
         return service.listIterations(id);
     }
 
-    @PatchMapping("/{id}/iterations/{label}")
+    @Operation(summary = "Update iteration", operationId = "updateIteration")
+    @PatchMapping("/organizations/{orgSlug}/projects/{projectRef}/iterations/{label}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
     public ProjectService.ProjectIterationDto updateIteration(
-        @PathVariable Long id,
+        @ProjectRef Long id,
         @PathVariable String label,
-        @RequestBody Map<String, String> body
+        @Valid @RequestBody IterationDatesRequest body
     ) {
-        java.time.LocalDate actualStart = body.containsKey("actualStart") && body.get("actualStart") != null
-            ? java.time.LocalDate.parse(body.get("actualStart")) : null;
-        java.time.LocalDate actualEnd = body.containsKey("actualEnd") && body.get("actualEnd") != null
-            ? java.time.LocalDate.parse(body.get("actualEnd")) : null;
-        return service.updateIteration(id, label, actualStart, actualEnd);
+        return service.updateIteration(id, label, body.actualStart(), body.actualEnd());
     }
 
     // ── MONITOR stats ─────────────────────────────────────────────────────────
 
-    @GetMapping("/{id}/monitor-stats")
+    @Operation(summary = "Monitor stats", operationId = "monitorStats")
+    @GetMapping("/organizations/{orgSlug}/projects/{projectRef}/monitor-stats")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public MonitorStatsService.MonitorStats monitorStats(@PathVariable Long id) {
+    public MonitorStatsService.MonitorStats monitorStats(@ProjectRef Long id) {
         checkProject(id);
         return monitorStats.compute(id);
     }

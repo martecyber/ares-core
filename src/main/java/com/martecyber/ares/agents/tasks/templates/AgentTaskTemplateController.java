@@ -1,5 +1,8 @@
 package com.martecyber.ares.agents.tasks.templates;
 
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.martecyber.ares.agents.tasks.AgentToolSpec;
 import com.martecyber.ares.agents.tasks.AgentToolSpecRegistry;
 import com.martecyber.ares.common.PagedResponse;
@@ -15,6 +18,7 @@ import java.net.URI;
 import java.util.List;
 
 /** KB endpoint for reusable agent-task configurations. */
+@Tag(name = "Agents")
 @RestController
 @RequestMapping("/api/v1/agent-task-templates")
 public class AgentTaskTemplateController {
@@ -30,6 +34,7 @@ public class AgentTaskTemplateController {
         this.agentToolSpecRegistry = agentToolSpecRegistry;
     }
 
+    @Operation(summary = "List agent task templates", operationId = "listAgentTaskTemplates")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public PagedResponse<AgentTaskTemplateDto> list(
@@ -43,22 +48,25 @@ public class AgentTaskTemplateController {
      * Project-agnostic tool catalog (used by the KB edit dialog, which has no
      * project context — templates only bind to a project when applied).
      */
+    @Operation(summary = "Tools (agent task template)", operationId = "toolsAgentTaskTemplate")
     @GetMapping("/tools")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<AgentToolSpec> tools() {
         return agentToolSpecRegistry.list();
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get agent task template", operationId = "getAgentTaskTemplate")
+    @GetMapping("/{agentTaskTemplateId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public AgentTaskTemplateDto get(@PathVariable Long id) {
+    public AgentTaskTemplateDto get(@PathVariable("agentTaskTemplateId") Long id) {
         return service.get(id);
     }
 
+    @Operation(summary = "Create agent task template", operationId = "createAgentTaskTemplate")
     @PostMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public ResponseEntity<AgentTaskTemplateDto> create(@RequestParam(defaultValue = "false") boolean overwrite,
-                                                       @RequestBody AgentTaskTemplateService.CreateOrUpdateRequest req) {
+                                                       @Valid @RequestBody AgentTaskTemplateService.CreateOrUpdateRequest req) {
         AgentTaskTemplateDto result = service.create(req, overwrite);
         return overwrite
             ? ResponseEntity.ok(result)
@@ -67,18 +75,20 @@ public class AgentTaskTemplateController {
                 .body(result);
     }
 
-    @PutMapping("/{id}")
+    @Operation(summary = "Update agent task template", operationId = "updateAgentTaskTemplate")
+    @PutMapping("/{agentTaskTemplateId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public AgentTaskTemplateDto update(@PathVariable Long id,
-                                       @RequestBody AgentTaskTemplateService.CreateOrUpdateRequest req) {
+    public AgentTaskTemplateDto update(@PathVariable("agentTaskTemplateId") Long id,
+                                       @Valid @RequestBody AgentTaskTemplateService.CreateOrUpdateRequest req) {
         return service.update(id, req);
     }
 
+    @Operation(summary = "From task (agent task template)", operationId = "fromTaskAgentTaskTemplate")
     @PostMapping("/from-task/{taskId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public ResponseEntity<AgentTaskTemplateDto> fromTask(@PathVariable Long taskId,
                                                           @RequestParam(defaultValue = "false") boolean overwrite,
-                                                          @RequestBody(required = false) AgentTaskTemplateService.FromTaskRequest req) {
+                                                          @Valid @RequestBody(required = false) AgentTaskTemplateService.FromTaskRequest req) {
         orgScope.assertCurrentProjectAccess(service.projectIdOfTask(taskId));
         AgentTaskTemplateDto result = service.createFromTask(taskId, req, overwrite);
         return overwrite
@@ -88,18 +98,20 @@ public class AgentTaskTemplateController {
                 .body(result);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete agent task template", operationId = "deleteAgentTaskTemplate")
+    @DeleteMapping("/{agentTaskTemplateId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable("agentTaskTemplateId") Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
     // ── Export / import ─────────────────────────────────────────────────────────
 
-    @GetMapping("/{id}/export")
+    @Operation(summary = "Export one (agent task template)", operationId = "exportOneAgentTaskTemplate")
+    @GetMapping("/{agentTaskTemplateId}/export")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<AgentTaskTemplateService.CreateOrUpdateRequest> exportOne(@PathVariable Long id) {
+    public ResponseEntity<AgentTaskTemplateService.CreateOrUpdateRequest> exportOne(@PathVariable("agentTaskTemplateId") Long id) {
         AgentTaskTemplateService.CreateOrUpdateRequest data = service.exportOne(id);
         String filename = "agent-task-template-" + id + ".json";
         return ResponseEntity.ok()
@@ -108,9 +120,10 @@ public class AgentTaskTemplateController {
             .body(data);
     }
 
+    @Operation(summary = "Export zip (agent task template)", operationId = "exportZipAgentTaskTemplate")
     @PostMapping("/export-zip")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<byte[]> exportZip(@RequestBody List<Long> ids) {
+    public ResponseEntity<byte[]> exportZip(@Valid @RequestBody List<Long> ids) {
         byte[] zip = service.exportZip(ids);
         return ResponseEntity.ok()
             .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"agent-task-templates.zip\"")
@@ -118,6 +131,7 @@ public class AgentTaskTemplateController {
             .body(zip);
     }
 
+    @Operation(summary = "Import files (agent task template)", operationId = "importFilesAgentTaskTemplate")
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public AgentTaskTemplateImportResult importFiles(@RequestParam("files") List<MultipartFile> files) {

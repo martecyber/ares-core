@@ -80,8 +80,8 @@ public class CliDeviceAuthService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "This authorization request is no longer pending.");
         }
         String label = "CLI" + (a.getClientInfo() != null && !a.getClientInfo().isBlank() ? " - " + a.getClientInfo() : "");
-        Map<String, Object> created = apiTokenService.create(userId, new CreateApiTokenRequest(truncate(label, 50), null, null));
-        a.setApiToken((String) created.get("token"));
+        var created = apiTokenService.create(userId, new CreateApiTokenRequest(truncate(label, 50), null, null));
+        a.setApiToken(created.token());
         a.setUserId(userId);
         a.setStatus(CliDeviceAuth.APPROVED);
         repo.save(a);

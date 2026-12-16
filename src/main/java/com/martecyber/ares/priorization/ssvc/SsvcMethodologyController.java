@@ -1,5 +1,7 @@
 package com.martecyber.ares.priorization.ssvc;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -16,6 +18,7 @@ import com.martecyber.ares.priorization.ssvc.dto.SsvcRequests.*;
 import java.net.URI;
 import java.util.List;
 
+@Tag(name = "Platform")
 @RestController
 public class SsvcMethodologyController {
 
@@ -25,18 +28,21 @@ public class SsvcMethodologyController {
         this.service = service;
     }
 
+    @Operation(summary = "List ssvc methodologys", operationId = "listSsvcMethodologys")
     @GetMapping("/api/v1/ssvc-methodologies")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<SsvcMethodologyDto> list() {
         return service.list();
     }
 
-    @GetMapping("/api/v1/ssvc-methodologies/{id}")
+    @Operation(summary = "Get detail (ssvc methodology)", operationId = "getDetailSsvcMethodology")
+    @GetMapping("/api/v1/ssvc-methodologies/{ssvcMethodologyId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public SsvcMethodologyDto getDetail(@PathVariable Long id) {
+    public SsvcMethodologyDto getDetail(@PathVariable("ssvcMethodologyId") Long id) {
         return service.getDetail(id);
     }
 
+    @Operation(summary = "Create methodology", operationId = "createMethodology")
     @PostMapping("/api/v1/ssvc-methodologies")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR') and hasAuthority('SSVC_WRITE')")
     public ResponseEntity<SsvcMethodologyDto> createMethodology(@Valid @RequestBody CreateMethodologyRequest req) {
@@ -44,44 +50,51 @@ public class SsvcMethodologyController {
         return ResponseEntity.created(URI.create("/api/v1/ssvc-methodologies/" + created.id())).body(created);
     }
 
-    @PatchMapping("/api/v1/ssvc-methodologies/{id}")
+    @Operation(summary = "Update methodology", operationId = "updateMethodology")
+    @PatchMapping("/api/v1/ssvc-methodologies/{ssvcMethodologyId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR') and hasAuthority('SSVC_WRITE')")
-    public SsvcMethodologyDto updateMethodology(@PathVariable Long id, @RequestBody UpdateMethodologyRequest req) {
+    public SsvcMethodologyDto updateMethodology(@PathVariable("ssvcMethodologyId") Long id, @Valid @RequestBody UpdateMethodologyRequest req) {
         return service.updateMethodology(id, req);
     }
 
-    @DeleteMapping("/api/v1/ssvc-methodologies/{id}")
+    @Operation(summary = "Delete methodology", operationId = "deleteMethodology")
+    @DeleteMapping("/api/v1/ssvc-methodologies/{ssvcMethodologyId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR') and hasAuthority('SSVC_WRITE')")
-    public ResponseEntity<Void> deleteMethodology(@PathVariable Long id) {
+    public ResponseEntity<Void> deleteMethodology(@PathVariable("ssvcMethodologyId") Long id) {
         service.deleteMethodology(id);
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/api/v1/ssvc-methodologies/{id}/roles")
+    @Operation(summary = "Create role (ssvc methodology)", operationId = "createRoleSsvcMethodology")
+    @PostMapping("/api/v1/ssvc-methodologies/{ssvcMethodologyId}/roles")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR') and hasAuthority('SSVC_WRITE')")
-    public ResponseEntity<SsvcMethodologyDto.SsvcRoleSummaryDto> createRole(@PathVariable Long id, @Valid @RequestBody CreateRoleRequest req) {
+    public ResponseEntity<SsvcMethodologyDto.SsvcRoleSummaryDto> createRole(@PathVariable("ssvcMethodologyId") Long id, @Valid @RequestBody CreateRoleRequest req) {
         var created = service.createRole(id, req);
         return ResponseEntity.created(URI.create("/api/v1/ssvc-roles/" + created.id())).body(created);
     }
 
+    @Operation(summary = "Get role detail", operationId = "getRoleDetail")
     @GetMapping("/api/v1/ssvc-roles/{roleId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public SsvcRoleDetailDto getRoleDetail(@PathVariable Long roleId) {
         return service.getRoleDetail(roleId);
     }
 
+    @Operation(summary = "Get role for node", operationId = "getRoleForNode")
     @GetMapping("/api/v1/ssvc-tree-nodes/{nodeId}/role")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public java.util.Map<String, Long> getRoleForNode(@PathVariable Long nodeId) {
-        return java.util.Map.of("roleId", service.getRoleIdForNode(nodeId));
+    public NodeRoleResponse getRoleForNode(@PathVariable Long nodeId) {
+        return new NodeRoleResponse(service.getRoleIdForNode(nodeId));
     }
 
+    @Operation(summary = "Update role (ssvc methodology)", operationId = "updateRoleSsvcMethodology")
     @PatchMapping("/api/v1/ssvc-roles/{roleId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR') and hasAuthority('SSVC_WRITE')")
-    public SsvcMethodologyDto.SsvcRoleSummaryDto updateRole(@PathVariable Long roleId, @RequestBody UpdateRoleRequest req) {
+    public SsvcMethodologyDto.SsvcRoleSummaryDto updateRole(@PathVariable Long roleId, @Valid @RequestBody UpdateRoleRequest req) {
         return service.updateRole(roleId, req);
     }
 
+    @Operation(summary = "Delete role (ssvc methodology)", operationId = "deleteRoleSsvcMethodology")
     @DeleteMapping("/api/v1/ssvc-roles/{roleId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR') and hasAuthority('SSVC_WRITE')")
     public ResponseEntity<Void> deleteRole(@PathVariable Long roleId) {
@@ -89,6 +102,7 @@ public class SsvcMethodologyController {
         return ResponseEntity.noContent().build();
     }
 
+    @Operation(summary = "Replace tree (ssvc methodology)", operationId = "replaceTreeSsvcMethodology")
     @PutMapping("/api/v1/ssvc-roles/{roleId}/tree")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR') and hasAuthority('SSVC_WRITE')")
     public SsvcRoleDetailDto replaceTree(@PathVariable Long roleId, @Valid @RequestBody ReplaceTreeRequest req) {
@@ -97,9 +111,10 @@ public class SsvcMethodologyController {
 
     // ── Export — read-only, so no SSVC_WRITE gate (works for system methodologies too) ──
 
-    @GetMapping("/api/v1/ssvc-methodologies/{id}/export")
+    @Operation(summary = "Export one (ssvc methodology)", operationId = "exportOneSsvcMethodology")
+    @GetMapping("/api/v1/ssvc-methodologies/{ssvcMethodologyId}/export")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<SsvcMethodologyExportDto> exportOne(@PathVariable Long id) {
+    public ResponseEntity<SsvcMethodologyExportDto> exportOne(@PathVariable("ssvcMethodologyId") Long id) {
         SsvcMethodologyExportDto data = service.exportOne(id);
         String filename = "ssvc-methodology-" + id + ".json";
         return ResponseEntity.ok()
@@ -108,9 +123,10 @@ public class SsvcMethodologyController {
             .body(data);
     }
 
+    @Operation(summary = "Export zip (ssvc methodology)", operationId = "exportZipSsvcMethodology")
     @PostMapping("/api/v1/ssvc-methodologies/export-zip")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<byte[]> exportZip(@RequestBody List<Long> ids) {
+    public ResponseEntity<byte[]> exportZip(@Valid @RequestBody List<Long> ids) {
         byte[] zip = service.exportZip(ids);
         return ResponseEntity.ok()
             .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"ssvc-methodologies.zip\"")
@@ -121,6 +137,7 @@ public class SsvcMethodologyController {
     /** Accepts one or more .json files (one methodology each) or .zip files (a batch, as
      *  produced by export-zip). Creates a new custom methodology (with all its roles and
      *  trees) per entry — imported methodologies are never system methodologies. */
+    @Operation(summary = "Import files (ssvc methodology)", operationId = "importFilesSsvcMethodology")
     @PostMapping(value = "/api/v1/ssvc-methodologies/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR') and hasAuthority('SSVC_WRITE')")
     public SsvcMethodologyImportResult importFiles(@RequestParam("files") List<MultipartFile> files) {

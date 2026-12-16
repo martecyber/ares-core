@@ -1,5 +1,10 @@
 package com.martecyber.ares.findings;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.martecyber.ares.common.web.QueryRef;
+import com.martecyber.ares.common.web.FindingRef;
+import com.martecyber.ares.common.web.ProjectRef;
 import com.martecyber.ares.common.PagedResponse;
 import com.martecyber.ares.findings.dto.*;
 import com.martecyber.ares.findings.templates.FindingTemplateDto;
@@ -17,8 +22,9 @@ import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
 
+@Tag(name = "Findings")
 @RestController
-@RequestMapping("/api/v1/findings")
+@RequestMapping("/api/v1")
 public class FindingController {
 
     private final FindingService service;
@@ -32,13 +38,15 @@ public class FindingController {
         this.recipientRuleSvc = recipientRuleSvc;
     }
 
-    @GetMapping("/field-types")
+    @Operation(summary = "List field types", operationId = "listFieldTypes")
+    @GetMapping("/findings/field-types")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public List<FindingFieldTypeDto> listFieldTypes() {
         return service.listFieldTypes();
     }
 
-    @PostMapping("/field-types")
+    @Operation(summary = "Create field type", operationId = "createFieldType")
+    @PostMapping("/findings/field-types")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
     public ResponseEntity<FindingFieldTypeDto> createFieldType(
         @Valid @RequestBody CreateFindingFieldTypeRequest req
@@ -47,38 +55,42 @@ public class FindingController {
         return ResponseEntity.created(URI.create("/api/v1/findings/field-types/" + created.id())).body(created);
     }
 
-    @PatchMapping("/field-types/{id}")
+    @Operation(summary = "Update field type", operationId = "updateFieldType")
+    @PatchMapping("/findings/field-types/{fieldTypeId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public FindingFieldTypeDto updateFieldType(@PathVariable Long id,
-                                               @RequestBody UpdateFindingFieldTypeRequest req) {
+    public FindingFieldTypeDto updateFieldType(@PathVariable("fieldTypeId") Long id,
+                                               @Valid @RequestBody UpdateFindingFieldTypeRequest req) {
         return service.updateFieldType(id, req);
     }
 
-    @DeleteMapping("/field-types/{id}")
+    @Operation(summary = "Delete field type", operationId = "deleteFieldType")
+    @DeleteMapping("/findings/field-types/{fieldTypeId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> deleteFieldType(@PathVariable Long id) {
+    public ResponseEntity<Void> deleteFieldType(@PathVariable("fieldTypeId") Long id) {
         service.deleteFieldType(id);
         return ResponseEntity.noContent().build();
     }
 
-    @GetMapping("/score-types")
+    @Operation(summary = "List score types", operationId = "listScoreTypes")
+    @GetMapping("/findings/score-types")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public List<FindingScoreTypeDto> listScoreTypes() {
         return service.listScoreTypes();
     }
 
-    @GetMapping("/statuses")
+    @Operation(summary = "List statuses", operationId = "listStatuses")
+    @GetMapping("/findings/statuses")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public List<FindingStatusDto> listStatuses() {
         return service.listStatuses();
     }
 
-    @GetMapping
+    @Operation(summary = "List findings", operationId = "listFindings")
+    @GetMapping("/findings")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public PagedResponse<FindingDto> list(
-        @RequestParam(required = false) Long projectId,
-        @RequestParam(required = false) List<Long> projectIds,
-        @RequestParam(required = false) Long organizationId,
+        @QueryRef(QueryRef.Kind.PROJECT) List<Long> projectIds,
+        @QueryRef(QueryRef.Kind.ORGANIZATION) Long organizationId,
         @RequestParam(defaultValue = "false") boolean includeDrafts,
         @RequestParam(required = false) List<String> severity,
         @RequestParam(required = false) List<Long> statusId,
@@ -90,6 +102,8 @@ public class FindingController {
         @RequestParam(defaultValue = "0") int page,
         @RequestParam(defaultValue = "50") int size
     ) {
+        // "project" may be repeated; a single one is the case the service scopes and authorizes by
+        Long projectId = projectIds != null && projectIds.size() == 1 ? projectIds.get(0) : null;
         // aql present -> discrete filter params (including q) ignored, same coexistence rule as Detection's.
         if (aql != null && !aql.isBlank()) {
             return PagedResponse.of(service.listByAql(projectId, organizationId, includeDrafts, aql, sortBy, sortDir, page, size), f -> f);
@@ -97,84 +111,95 @@ public class FindingController {
         return PagedResponse.of(service.list(projectId, projectIds, organizationId, includeDrafts, severity, statusId, iterationLabel, q, page, size), f -> f);
     }
 
-    @GetMapping("/by-asset")
+    @Operation(summary = "List by asset (finding)", operationId = "listByAssetFinding")
+    @GetMapping("/findings/by-asset")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
     public List<FindingDto> listByAsset(
-        @RequestParam Long assetId,
-        @RequestParam(required = false) Long projectId,
-        @RequestParam(required = false) Long organizationId
+        @QueryRef(value = QueryRef.Kind.ASSET, required = true) Long assetId,
+        @QueryRef(QueryRef.Kind.PROJECT) Long projectId,
+        @QueryRef(QueryRef.Kind.ORGANIZATION) Long organizationId
     ) {
         return service.listByAsset(assetId, projectId, organizationId);
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get finding", operationId = "getFinding")
+    @GetMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
-    public FindingDto get(@PathVariable Long id) {
+    public FindingDto get(@FindingRef Long id) {
         return service.get(id);
     }
 
-    @PostMapping
+    @Operation(summary = "Create finding", operationId = "createFinding")
+    @PostMapping("/findings")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public ResponseEntity<FindingDto> create(@Valid @RequestBody CreateFindingRequest req) {
         FindingDto created = service.create(req);
         return ResponseEntity.created(URI.create("/api/v1/findings/" + created.id())).body(created);
     }
 
-    @PatchMapping("/{id}")
+    @Operation(summary = "Update finding", operationId = "updateFinding")
+    @PatchMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto update(@PathVariable Long id, @RequestParam Long projectId,
+    public FindingDto update(@FindingRef Long id, @ProjectRef Long projectId,
                              @Valid @RequestBody UpdateFindingRequest req) {
         return service.update(id, projectId, req);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete finding", operationId = "deleteFinding")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id, @RequestParam Long projectId) {
+    public ResponseEntity<Void> delete(@FindingRef Long id, @ProjectRef Long projectId) {
         service.delete(id, projectId);
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/{id}/affections")
+    @Operation(summary = "Add affection", operationId = "addAffection")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/affections")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto addAffection(@PathVariable Long id, @RequestParam Long projectId,
-                                   @RequestBody CreateFindingRequest.AffectionRequest req) {
+    public FindingDto addAffection(@FindingRef Long id, @ProjectRef Long projectId,
+                                   @Valid @RequestBody CreateFindingRequest.AffectionRequest req) {
         return service.addAffection(id, projectId, req);
     }
 
-    @PostMapping("/{id}/publish")
+    @Operation(summary = "Publish (finding)", operationId = "publishFinding")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/publish")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto publish(@PathVariable Long id, @RequestParam Long projectId) {
+    public FindingDto publish(@FindingRef Long id, @ProjectRef Long projectId) {
         return service.publish(id, projectId);
     }
 
     /** Moves an already-published finding to a different iteration in a MONITOR project — see
      *  {@link FindingService#moveIteration} for why this exists and what it changes. */
-    @PostMapping("/{id}/move-iteration")
+    @Operation(summary = "Move iteration", operationId = "moveIteration")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/move-iteration")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto moveIteration(@PathVariable Long id, @RequestParam Long projectId,
+    public FindingDto moveIteration(@FindingRef Long id, @ProjectRef Long projectId,
                                      @Valid @RequestBody MoveIterationRequest req) {
         return service.moveIteration(id, projectId, req.iterationLabel());
     }
 
-    @PostMapping("/publish-batch")
+    @Operation(summary = "Publish batch", operationId = "publishBatch")
+    @PostMapping("/findings/publish-batch")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<FindingDto> publishBatch(@RequestParam Long projectId,
+    public List<FindingDto> publishBatch(@QueryRef(value = QueryRef.Kind.PROJECT, required = true) Long projectId,
                                          @Valid @RequestBody PublishBatchRequest req) {
         return service.publishBatch(projectId, req.ids());
     }
 
-    @PostMapping("/publish-all-ready")
+    @Operation(summary = "Publish all ready", operationId = "publishAllReady")
+    @PostMapping("/findings/publish-all-ready")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<FindingDto> publishAllReady(@RequestParam Long projectId) {
+    public List<FindingDto> publishAllReady(@QueryRef(value = QueryRef.Kind.PROJECT, required = true) Long projectId) {
         return service.publishAllReady(projectId);
     }
 
     /** Manual "Report" button — email this finding directly, no workflow or {@code Report}
      *  entity involved (see {@code FindingEmailReportService#sendEmailForFinding}). Only a
      *  published finding can be reported; the service enforces that. */
-    @PostMapping("/{id}/send-email")
+    @Operation(summary = "Send email (finding)", operationId = "sendEmailFinding")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/send-email")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<Void> sendEmail(@PathVariable Long id, @Valid @RequestBody SendEmailReportRequest req) {
+    public ResponseEntity<Void> sendEmail(@FindingRef Long id, @Valid @RequestBody SendEmailReportRequest req) {
         service.get(id); // access check
         emailReportSvc.sendEmailForFinding(id, req.emailTemplateId(), req.integrationId(), req.to(), req.cc(), req.bcc());
         return ResponseEntity.noContent().build();
@@ -182,9 +207,10 @@ public class FindingController {
 
     /** "Preview" button in the "Report" dialog — renders the subject/HTML an actual send would
      *  produce, without sending (see {@code FindingEmailReportService#previewForFinding}). */
-    @GetMapping("/{id}/email-preview")
+    @Operation(summary = "Email preview", operationId = "emailPreview")
+    @GetMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/email-preview")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public EmailPreviewDto emailPreview(@PathVariable Long id, @RequestParam Long emailTemplateId) {
+    public EmailPreviewDto emailPreview(@FindingRef Long id, @RequestParam Long emailTemplateId) {
         service.get(id); // access check
         return emailReportSvc.previewForFinding(id, emailTemplateId);
     }
@@ -192,109 +218,110 @@ public class FindingController {
     /** Recipients to pre-fill the "Report" dialog's To/CC/BCC with, resolved from this finding's
      *  project's "email_recipients" Rules of Engagement (see {@code ReportRecipientRuleService}).
      *  Purely a suggestion — the operator can add/remove before sending. */
-    @GetMapping("/{id}/suggested-recipients")
+    @Operation(summary = "Suggested recipients", operationId = "suggestedRecipients")
+    @GetMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/suggested-recipients")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public SuggestedRecipientsDto suggestedRecipients(@PathVariable Long id) {
+    public SuggestedRecipientsDto suggestedRecipients(@FindingRef Long id) {
         service.get(id); // access check
         return SuggestedRecipientsDto.from(recipientRuleSvc.resolve(id));
     }
 
-    @PostMapping("/{id}/save-as-template")
+    @Operation(summary = "Save as template", operationId = "saveAsTemplateFinding")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/save-as-template")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingTemplateDto saveAsTemplate(@PathVariable Long id, @RequestParam Long projectId) {
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    public FindingTemplateDto saveAsTemplate(@FindingRef Long id, @ProjectRef Long projectId) {
         return service.saveAsTemplate(id, projectId);
     }
 
-    @PostMapping("/{id}/ready-to-report")
+    @Operation(summary = "Mark ready to report", operationId = "markReadyToReport")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/ready-to-report")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto markReadyToReport(@PathVariable Long id, @RequestParam Long projectId) {
+    public FindingDto markReadyToReport(@FindingRef Long id, @ProjectRef Long projectId) {
         return service.markReadyToReport(id, projectId, true);
     }
 
-    @DeleteMapping("/{id}/ready-to-report")
+    @Operation(summary = "Unmark ready to report", operationId = "unmarkReadyToReport")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/ready-to-report")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto unmarkReadyToReport(@PathVariable Long id, @RequestParam Long projectId) {
+    public FindingDto unmarkReadyToReport(@FindingRef Long id, @ProjectRef Long projectId) {
         return service.markReadyToReport(id, projectId, false);
     }
 
-    @PatchMapping("/{id}/fields/{fieldId}")
+    @Operation(summary = "Update field (finding)", operationId = "updateFieldFinding")
+    @PatchMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/fields/{fieldId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto updateField(@PathVariable Long id, @RequestParam Long projectId, @PathVariable Long fieldId,
-                                  @RequestBody java.util.Map<String, String> body) {
-        return service.updateField(id, projectId, fieldId, body.get("fieldText"));
+    public FindingDto updateField(@FindingRef Long id, @ProjectRef Long projectId, @PathVariable Long fieldId,
+                                  @Valid @RequestBody FieldTextRequest body) {
+        return service.updateField(id, projectId, fieldId, body.fieldText());
     }
 
-    @PostMapping("/{id}/fields")
+    @Operation(summary = "Add field (finding)", operationId = "addFieldFinding")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/fields")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto addField(@PathVariable Long id, @RequestParam Long projectId,
-                               @RequestBody java.util.Map<String, String> body) {
-        Long typeId = Long.parseLong(body.get("typeId"));
-        return service.addField(id, projectId, typeId, body.get("fieldText"));
+    public FindingDto addField(@FindingRef Long id, @ProjectRef Long projectId,
+                               @Valid @RequestBody NewFieldRequest body) {
+        return service.addField(id, projectId, body.typeId(), body.fieldText());
     }
 
-    @DeleteMapping("/{id}/fields/{fieldId}")
+    @Operation(summary = "Remove field (finding)", operationId = "removeFieldFinding")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/fields/{fieldId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto removeField(@PathVariable Long id, @RequestParam Long projectId, @PathVariable Long fieldId) {
+    public FindingDto removeField(@FindingRef Long id, @ProjectRef Long projectId, @PathVariable Long fieldId) {
         return service.removeField(id, projectId, fieldId);
     }
 
-    @PostMapping("/{id}/scores")
+    @Operation(summary = "Add score (finding)", operationId = "addScoreFinding")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/scores")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto addScore(@PathVariable Long id, @RequestParam Long projectId,
-                               @RequestBody java.util.Map<String, Object> body) {
-        Long typeId = Long.parseLong(body.get("typeId").toString());
-        java.math.BigDecimal score = new java.math.BigDecimal(body.get("score").toString());
-        String vector = body.containsKey("vector") ? (String) body.get("vector") : null;
-        boolean isDefault = body.containsKey("isDefault") && Boolean.TRUE.equals(body.get("isDefault"));
-        String comment = body.containsKey("comment") ? (String) body.get("comment") : null;
-        Long ssvcLeafNodeId = body.containsKey("ssvcLeafNodeId") && body.get("ssvcLeafNodeId") != null
-            ? Long.parseLong(body.get("ssvcLeafNodeId").toString()) : null;
-        return service.addScore(id, projectId, typeId, score, vector, isDefault, comment, ssvcLeafNodeId);
+    public FindingDto addScore(@FindingRef Long id, @ProjectRef Long projectId,
+                               @Valid @RequestBody NewScoreRequest body) {
+        return service.addScore(id, projectId, body.typeId(), body.score(), body.vector(),
+            Boolean.TRUE.equals(body.isDefault()), body.comment(), body.ssvcLeafNodeId());
     }
 
-    @PatchMapping("/{id}/scores/{scoreId}")
+    @Operation(summary = "Update score (finding)", operationId = "updateScoreFinding")
+    @PatchMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/scores/{scoreId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto updateScore(@PathVariable Long id, @RequestParam Long projectId, @PathVariable Long scoreId,
-                                  @RequestBody java.util.Map<String, Object> body) {
-        java.math.BigDecimal score = body.containsKey("score")
-            ? new java.math.BigDecimal(body.get("score").toString()) : null;
-        String vector = body.containsKey("vector") ? (String) body.get("vector") : null;
-        Boolean isDefault = body.containsKey("isDefault") ? (Boolean) body.get("isDefault") : null;
-        String comment = body.containsKey("comment") ? (String) body.get("comment") : null;
-        boolean ssvcLeafNodeIdProvided = body.containsKey("ssvcLeafNodeId");
-        Long ssvcLeafNodeId = ssvcLeafNodeIdProvided && body.get("ssvcLeafNodeId") != null
-            ? Long.parseLong(body.get("ssvcLeafNodeId").toString()) : null;
-        return service.updateScore(id, projectId, scoreId, score, vector, isDefault, comment,
-            ssvcLeafNodeId, ssvcLeafNodeIdProvided);
+    public FindingDto updateScore(@FindingRef Long id, @ProjectRef Long projectId, @PathVariable Long scoreId,
+                                  @Valid @RequestBody ScoreUpdateRequest body) {
+        var leaf = body.ssvcLeafNodeId();
+        return service.updateScore(id, projectId, scoreId, body.score(), body.vector(), body.isDefault(), body.comment(),
+            leaf == null || leaf.isNull() ? null : leaf.asLong(), leaf != null);
     }
 
-    @DeleteMapping("/{id}/scores/{scoreId}")
+    @Operation(summary = "Remove score (finding)", operationId = "removeScoreFinding")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/scores/{scoreId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto removeScore(@PathVariable Long id, @RequestParam Long projectId, @PathVariable Long scoreId) {
+    public FindingDto removeScore(@FindingRef Long id, @ProjectRef Long projectId, @PathVariable Long scoreId) {
         return service.removeScore(id, projectId, scoreId);
     }
 
-    @PostMapping("/{id}/references/{referenceId}")
+    @Operation(summary = "Add reference", operationId = "addReference")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/references/{referenceId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto addReference(@PathVariable Long id, @RequestParam Long projectId, @PathVariable Long referenceId) {
+    public FindingDto addReference(@FindingRef Long id, @ProjectRef Long projectId, @PathVariable Long referenceId) {
         return service.addReference(id, projectId, referenceId);
     }
 
-    @DeleteMapping("/{id}/references/{referenceId}")
+    @Operation(summary = "Remove reference", operationId = "removeReference")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/references/{referenceId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto removeReference(@PathVariable Long id, @RequestParam Long projectId, @PathVariable Long referenceId) {
+    public FindingDto removeReference(@FindingRef Long id, @ProjectRef Long projectId, @PathVariable Long referenceId) {
         return service.removeReference(id, projectId, referenceId);
     }
 
-    @PostMapping("/{id}/tags/{tagId}")
+    @Operation(summary = "Assign tag (finding)", operationId = "assignTagFinding")
+    @PostMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/tags/{tagId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto assignTag(@PathVariable Long id, @RequestParam Long projectId, @PathVariable Long tagId) {
+    public FindingDto assignTag(@FindingRef Long id, @ProjectRef Long projectId, @PathVariable Long tagId) {
         return service.assignTag(id, projectId, tagId);
     }
 
-    @DeleteMapping("/{id}/tags/{tagId}")
+    @Operation(summary = "Unassign tag (finding)", operationId = "unassignTagFinding")
+    @DeleteMapping("/organizations/{orgSlug}/projects/{projectRef}/findings/{findingRef}/tags/{tagId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public FindingDto unassignTag(@PathVariable Long id, @RequestParam Long projectId, @PathVariable Long tagId) {
+    public FindingDto unassignTag(@FindingRef Long id, @ProjectRef Long projectId, @PathVariable Long tagId) {
         return service.unassignTag(id, projectId, tagId);
     }
 }

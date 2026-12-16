@@ -1,5 +1,6 @@
 package com.martecyber.ares.projects;
 
+import com.martecyber.ares.common.EntityCodes;
 import com.martecyber.ares.common.ConflictException;
 import com.martecyber.ares.common.NotFoundException;
 import com.martecyber.ares.projects.dto.*;
@@ -155,8 +156,8 @@ public class ProjectService {
 
         OffsetDateTime now = OffsetDateTime.now();
         String code = (req.code() != null && !req.code().isBlank())
-            ? req.code().trim().toUpperCase()
-            : generateProjectCode(org.getSlug(), type, req.organizationId(), now.getYear());
+            ? EntityCodes.projectCode(req.code(), org.getSlug())
+            : unusedCode(generateProjectCode(org.getSlug(), type, req.organizationId(), now.getYear()));
 
         Project e = new Project();
         e.setOrganizationId(req.organizationId());
@@ -184,7 +185,7 @@ public class ProjectService {
         String slug = org != null ? org.getSlug() : null;
         ProjectType type = typeId != null ? typeRepo.findById(typeId).orElse(null) : null;
         int year = java.time.Year.now().getValue();
-        return generateProjectCode(slug, type, organizationId, year);
+        return unusedCode(generateProjectCode(slug, type, organizationId, year));
     }
 
     @Transactional
@@ -442,8 +443,18 @@ public class ProjectService {
         return "active";
     }
 
+    /** Generated numbers come from row counts, which fall behind after a deletion. */
+    private String unusedCode(String code) {
+        int dash = code.lastIndexOf('-');
+        long seq = Long.parseLong(code.substring(dash + 1));
+        while (repo.existsByCodeIgnoreCase(code)) {
+            code = String.format("%s-%02d", code.substring(0, dash), ++seq);
+        }
+        return code;
+    }
+
     private String generateProjectCode(String orgSlug, ProjectType type, Long orgId, int year) {
-        String orgPart = orgSlug == null ? "ORG" : orgSlug.toUpperCase().replaceAll("[^A-Z0-9]", "");
+        String orgPart = EntityCodes.orgPrefix(orgSlug);
         String typePart = (type != null) ? type.getCode() : "GEN";
 
         if (isContinuousNumberingType(type) && !isMonitoringType(type)) {

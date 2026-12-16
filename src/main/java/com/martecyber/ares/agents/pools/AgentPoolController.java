@@ -1,5 +1,8 @@
 package com.martecyber.ares.agents.pools;
 
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.martecyber.ares.agents.pools.dto.AgentPoolDtos.*;
 import com.martecyber.ares.agents.pools.dto.PoolTimelineDto;
 import org.springframework.http.HttpStatus;
@@ -9,6 +12,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 
+@Tag(name = "Agents")
 @RestController
 @RequestMapping("/api/v1/agent-pools")
 public class AgentPoolController {
@@ -22,53 +26,61 @@ public class AgentPoolController {
         this.service = service;
     }
 
+    @Operation(summary = "List agent pools", operationId = "listAgentPools")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<PoolDto> list() {
         return service.list();
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get agent pool", operationId = "getAgentPool")
+    @GetMapping("/{agentPoolId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public PoolDto get(@PathVariable Long id) { return service.get(id); }
+    public PoolDto get(@PathVariable("agentPoolId") Long id) { return service.get(id); }
 
+    @Operation(summary = "Create agent pool", operationId = "createAgentPool")
     @PostMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<PoolDto> create(@RequestBody CreatePool req) {
+    public ResponseEntity<PoolDto> create(@Valid @RequestBody CreatePool req) {
         return ResponseEntity.status(HttpStatus.CREATED).body(service.create(req));
     }
 
-    @PatchMapping("/{id}")
+    @Operation(summary = "Update agent pool", operationId = "updateAgentPool")
+    @PatchMapping("/{agentPoolId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public PoolDto update(@PathVariable Long id, @RequestBody UpdatePool req) {
+    public PoolDto update(@PathVariable("agentPoolId") Long id, @Valid @RequestBody UpdatePool req) {
         return service.update(id, req);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete agent pool", operationId = "deleteAgentPool")
+    @DeleteMapping("/{agentPoolId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable("agentPoolId") Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
     // ── Members ────────────────────────────────────────────────────────────
 
-    @GetMapping("/{id}/members")
+    @Operation(summary = "List members (agent pool)", operationId = "listMembersAgentPool")
+    @GetMapping("/{agentPoolId}/members")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<Long> listMembers(@PathVariable Long id) { return service.listMembers(id); }
+    public List<Long> listMembers(@PathVariable("agentPoolId") Long id) { return service.listMembers(id); }
 
-    @PutMapping("/{id}/members")
+    @Operation(summary = "Set members (agent pool)", operationId = "setMembersAgentPool")
+    @PutMapping("/{agentPoolId}/members")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<Void> setMembers(@PathVariable Long id, @RequestBody SetMembers req) {
+    public ResponseEntity<Void> setMembers(@PathVariable("agentPoolId") Long id, @Valid @RequestBody SetMembers req) {
         service.setMembers(id, req.agentIds());
         return ResponseEntity.noContent().build();
     }
 
     // ── Grants ─────────────────────────────────────────────────────────────
 
-    @GetMapping("/{id}/grants")
+    @Operation(summary = "List grants (agent pool)", operationId = "listGrantsAgentPool")
+    @GetMapping("/{agentPoolId}/grants")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<GrantDto> listGrants(@PathVariable Long id) {
+    public List<GrantDto> listGrants(@PathVariable("agentPoolId") Long id) {
         // Pools are shared infrastructure, but each grant targets one client — only show the caller's.
         var visible = orgScope.currentAccessibleOrgIds();
         return service.listGrants(id).stream()
@@ -76,17 +88,19 @@ public class AgentPoolController {
             .toList();
     }
 
-    @PostMapping("/{id}/grants")
+    @Operation(summary = "Create grant (agent pool)", operationId = "createGrantAgentPool")
+    @PostMapping("/{agentPoolId}/grants")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<GrantDto> createGrant(@PathVariable Long id, @RequestBody CreateGrant req) {
+    public ResponseEntity<GrantDto> createGrant(@PathVariable("agentPoolId") Long id, @Valid @RequestBody CreateGrant req) {
         orgScope.assertCurrentOrgAccess(req.organizationId());
         if (req.projectId() != null) orgScope.assertCurrentProjectAccess(req.projectId());
         return ResponseEntity.status(HttpStatus.CREATED).body(service.createGrant(id, req));
     }
 
-    @DeleteMapping("/{id}/grants/{grantId}")
+    @Operation(summary = "Revoke grant (agent pool)", operationId = "revokeGrantAgentPool")
+    @DeleteMapping("/{agentPoolId}/grants/{grantId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<Void> revokeGrant(@PathVariable Long id, @PathVariable Long grantId) {
+    public ResponseEntity<Void> revokeGrant(@PathVariable("agentPoolId") Long id, @PathVariable Long grantId) {
         orgScope.assertCurrentCanSeeOrgOwned(service.organizationIdOfGrant(grantId));
         service.revokeGrant(grantId);
         return ResponseEntity.noContent().build();
@@ -99,9 +113,10 @@ public class AgentPoolController {
      * pool, plus the current claimable-pending queue size. The frontend uses
      * this to draw rows-per-agent-slot and a queue indicator.
      */
-    @GetMapping("/{id}/timeline")
+    @Operation(summary = "Timeline (agent pool)", operationId = "timelineAgentPool")
+    @GetMapping("/{agentPoolId}/timeline")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public PoolTimelineDto timeline(@PathVariable Long id,
+    public PoolTimelineDto timeline(@PathVariable("agentPoolId") Long id,
                                      @RequestParam(defaultValue = "24") int hours) {
         return service.getTimeline(id, Math.max(1, Math.min(hours, 168)));
     }

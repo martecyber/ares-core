@@ -217,11 +217,11 @@ class ProjectServiceTest {
     }
 
     @Test
-    void createUsesTheProvidedCodeUppercasedAndTrimmed() {
+    void createPrefixesTheProvidedCodeWithTheOrganizationAndUppercasesIt() {
         org(5L, "acme");
         var req = new CreateProjectRequest(5L, "X", null, "  my-code  ", null, null, null, null, false);
         var dto = service.create(req);
-        assertEquals("MY-CODE", dto.code());
+        assertEquals("ACME-MY-CODE", dto.code());
     }
 
     @Test

@@ -1,5 +1,7 @@
 package com.martecyber.ares.agents.tasks;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -14,6 +16,7 @@ import java.util.List;
  * (the tool picker + generic {@code ToolConfigForm.vue}) is a normal browser session, never an
  * agent token.
  */
+@Tag(name = "Agents")
 @RestController
 @RequestMapping("/api/v1/agent-tool-specs")
 public class AgentToolSpecController {
@@ -24,6 +27,7 @@ public class AgentToolSpecController {
         this.registry = registry;
     }
 
+    @Operation(summary = "List agent tool specs", operationId = "listAgentToolSpecs")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<AgentToolSpec> list() {

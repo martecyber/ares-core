@@ -8,7 +8,7 @@ import java.math.BigDecimal;
 import java.util.List;
 
 public record CreateFindingRequest(
-    @NotNull Long projectId,
+    @NotNull @com.fasterxml.jackson.annotation.JsonProperty("project") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.PROJECT) @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Project code") Long projectId,
     @NotBlank String title,
     String severity,
     Long statusId,             // null → auto-selects "open"
@@ -35,7 +35,7 @@ public record CreateFindingRequest(
     public record AffectionRequest(
         String title,
         String description,
-        List<Long> affectsIds,
-        List<Long> detectedAtIds
+        @com.fasterxml.jackson.annotation.JsonProperty("affects") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.ASSET) @io.swagger.v3.oas.annotations.media.ArraySchema(schema = @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Asset code")) List<Long> affectsIds,
+        @com.fasterxml.jackson.annotation.JsonProperty("detectedAt") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.ASSET) @io.swagger.v3.oas.annotations.media.ArraySchema(schema = @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Asset code")) List<Long> detectedAtIds
     ) {}
 }

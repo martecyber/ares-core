@@ -172,4 +172,8 @@ public interface AssetRepository extends JpaRepository<Asset, Long>, JpaSpecific
         WHERE svc.id IN (:serviceIds)
         """, nativeQuery = true)
     java.util.List<Object[]> findHostsForServices(@Param("serviceIds") java.util.Collection<Long> serviceIds);
+
+    java.util.Optional<Asset> findFirstByOrganizationIdAndCodeIgnoreCase(Long organizationId, String code);
+
+    java.util.List<Asset> findByCodeIgnoreCase(String code);
 }

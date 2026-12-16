@@ -54,7 +54,7 @@ class ProjectControllerAccessTest {
         orgScope = mock(OrgScopeService.class);
         controller = new ProjectController(service, assetAccessSvc, deriver, classifier, scheduler,
             mock(AssetImportHelper.class), mock(AssetRepository.class), mock(ProjectRepository.class),
-            monitorStats, relSvc, orgScope);
+            monitorStats, relSvc, orgScope, mock(com.martecyber.ares.organizations.OrganizationRepository.class));
         doThrow(new AccessDeniedException("no")).when(orgScope).assertProjectAccess(any(), any());
         doThrow(new AccessDeniedException("no")).when(orgScope).assertOrgAccess(any(), any());
     }
@@ -76,7 +76,7 @@ class ProjectControllerAccessTest {
             () -> controller.classifyScope(1L),
             () -> controller.classifyScopeStatus(1L),
             () -> controller.getScopeStatuses(1L),
-            () -> controller.setOverride(1L, 2L, Map.of("status", AssetScopeClassifier.IN_SCOPE)),
+            () -> controller.setOverride(1L, 2L, new ScopeOverrideRequest(AssetScopeClassifier.IN_SCOPE)),
             () -> controller.clearOverride(1L, 2L),
             () -> controller.explainScope(1L, 2L),
             () -> controller.listIterations(1L),

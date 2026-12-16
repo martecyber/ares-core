@@ -1,5 +1,6 @@
 package com.martecyber.ares.findings;
 
+import java.util.List;
 import com.martecyber.ares.affections.Affection;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -46,6 +47,9 @@ public interface FindingRepository extends JpaRepository<Finding, Long>, JpaSpec
     );
 
     long countByProjectId(Long projectId);
+
+    @Query("SELECT f.code FROM Finding f WHERE f.code LIKE CONCAT(:prefix, '%')")
+    List<String> findCodesStartingWith(@Param("prefix") String prefix);
 
     @Query("SELECT COUNT(f) FROM Finding f WHERE f.projectId = :projectId AND f.isDraft = false")
     long countPublishedByProjectId(@Param("projectId") Long projectId);
@@ -234,4 +238,6 @@ public interface FindingRepository extends JpaRepository<Finding, Long>, JpaSpec
         @Param("projectId") Long projectId,
         @Param("label") String label
     );
+
+    java.util.Optional<Finding> findByCodeIgnoreCase(String code);
 }

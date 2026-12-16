@@ -1,5 +1,8 @@
 package com.martecyber.ares.webhooks;
 
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.martecyber.ares.common.NotFoundException;
@@ -25,6 +28,7 @@ import java.util.Map;
  * one path outright) — signature verification is this controller's own job, not
  * {@code @PreAuthorize}'s.
  */
+@Tag(name = "Webhooks")
 @RestController
 @RequestMapping("/api/v1/webhooks/in")
 public class WebhookController {
@@ -47,10 +51,11 @@ public class WebhookController {
         this.runService = runService;
     }
 
+    @Operation(summary = "Receive (webhook)", operationId = "receiveWebhook")
     @PostMapping("/{token}")
     public ResponseEntity<Map<String, Object>> receive(@PathVariable String token,
             @RequestHeader(value = "X-Webhook-Signature", required = false) String signature,
-            @RequestBody(required = false) String rawBody) {
+            @Valid @RequestBody(required = false) String rawBody) {
         WebhookEndpoint endpoint = webhookRepo.findByToken(token)
             .orElseThrow(() -> NotFoundException.of("webhook", token));
         if (!endpoint.isEnabled()) {

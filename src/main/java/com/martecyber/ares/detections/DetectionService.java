@@ -53,6 +53,7 @@ public class DetectionService {
     private final DetectionAffectedAssetRepository affectedRepo;
     private final AffectionRepository affectionRepo;
     private final FindingRepository findingRepo;
+    private final com.martecyber.ares.findings.FindingCodes findingCodes;
     private final FindingScoreTypeRepository scoreTypeRepo;
     private final FindingStatusRepository findingStatusRepo;
     private final FindingStatusHistoryRepository findingStatusHistoryRepo;
@@ -81,6 +82,7 @@ public class DetectionService {
                             DetectionAffectedAssetRepository affectedRepo,
                             AffectionRepository affectionRepo,
                             FindingRepository findingRepo,
+                            com.martecyber.ares.findings.FindingCodes findingCodes,
                             FindingScoreTypeRepository scoreTypeRepo,
                             FindingStatusRepository findingStatusRepo,
                             FindingStatusHistoryRepository findingStatusHistoryRepo,
@@ -116,6 +118,7 @@ public class DetectionService {
         this.affectedRepo = affectedRepo;
         this.affectionRepo = affectionRepo;
         this.findingRepo = findingRepo;
+        this.findingCodes = findingCodes;
         this.scoreTypeRepo = scoreTypeRepo;
         this.findingStatusRepo = findingStatusRepo;
         this.findingStatusHistoryRepo = findingStatusHistoryRepo;
@@ -716,7 +719,8 @@ public class DetectionService {
         // which made every escalate() call with mode=new_finding fail on affection's NOT NULL
         // constraint; found and fixed while verifying V143 exercised this path live.
         OffsetDateTime now = OffsetDateTime.now();
-        long affSeq = affectionRepo.countByFindingId(findingId) + 1;
+        long affSeq = com.martecyber.ares.common.EntityCodes.nextNumber(
+                finding.getCode() + "-", affectionRepo.findCodesByFindingId(findingId));
         Affection aff = new Affection();
         aff.setFindingId(findingId);
         aff.setCode(finding.getCode() + "-" + affSeq);
@@ -802,7 +806,8 @@ public class DetectionService {
                 throw new IllegalArgumentException("Affection " + req.affectionId() + " does not belong to finding " + findingId);
             }
         } else if ("new_affection".equals(req.affectionMode())) {
-            long affSeq = affectionRepo.countByFindingId(findingId) + 1;
+            long affSeq = com.martecyber.ares.common.EntityCodes.nextNumber(
+                finding.getCode() + "-", affectionRepo.findCodesByFindingId(findingId));
             aff = new Affection();
             aff.setFindingId(findingId);
             aff.setCode(finding.getCode() + "-" + affSeq);
@@ -927,12 +932,17 @@ public class DetectionService {
         FindingStatus openStatus = findingStatusRepo.findByName("open")
             .orElseThrow(() -> new IllegalStateException("Finding status 'open' not found"));
 
-        long seq = findingRepo.countByProjectId(projectId) + 1;
-        String code = "ENG-" + projectId + "-" + seq;
+        Project project = projectRepo.findById(projectId)
+            .orElseThrow(() -> NotFoundException.of("project", projectId));
+        String iterLabel = com.martecyber.ares.projects.MonitorIterationHelper
+            .resolveActiveLabel(project, projectRepo);
+        String projectCode = project.getCode() != null ? project.getCode() : String.valueOf(projectId);
+        String code = findingCodes.next(iterLabel != null ? projectCode + "-" + iterLabel + "-" : projectCode + "-");
 
         Finding f = new Finding();
         f.setProjectId(projectId);
         f.setCode(code);
+        f.setIterationLabel(iterLabel);
         f.setTitle(requestedTitle != null && !requestedTitle.isBlank() ? requestedTitle : fallbackTitle);
         String severity = requestedSeverity != null && !requestedSeverity.isBlank() ? requestedSeverity : fallbackSeverity;
         f.setSeverity(severity);

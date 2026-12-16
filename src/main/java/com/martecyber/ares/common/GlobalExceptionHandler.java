@@ -43,6 +43,12 @@ public class GlobalExceptionHandler {
         this.pluginRepo = pluginRepo;
     }
 
+    @ExceptionHandler(com.martecyber.ares.common.web.CodeMovedException.class)
+    public org.springframework.http.ResponseEntity<Void> moved(com.martecyber.ares.common.web.CodeMovedException ex) {
+        return org.springframework.http.ResponseEntity.status(HttpStatus.PERMANENT_REDIRECT)
+            .header("Location", ex.getLocation()).build();
+    }
+
     @ExceptionHandler(NotFoundException.class)
     public ProblemDetail notFound(NotFoundException ex, HttpServletRequest req) {
         return problem(HttpStatus.NOT_FOUND, "Not found", ex.getMessage(), req);
@@ -108,7 +114,6 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(DuplicateNameException.class)
     public ProblemDetail duplicateName(DuplicateNameException ex, HttpServletRequest req) {
         ProblemDetail pd = problem(HttpStatus.CONFLICT, "Duplicate name", ex.getMessage(), req);
-        pd.setProperty("code", "duplicate_name");
         return pd;
     }
 
@@ -145,7 +150,9 @@ public class GlobalExceptionHandler {
     public ProblemDetail validation(MethodArgumentNotValidException ex, HttpServletRequest req) {
         List<Map<String, String>> errors = ex.getBindingResult().getFieldErrors().stream()
             .map(fe -> Map.of(
-                "field", fe.getField(),
+                "field", ex.getBindingResult().getTarget() == null ? fe.getField()
+                    : com.martecyber.ares.common.web.RetiredBodyFields.publicName(
+                        ex.getBindingResult().getTarget().getClass(), fe.getField()),
                 "code", fe.getCode() == null ? "invalid" : fe.getCode(),
                 "message", fe.getDefaultMessage() == null ? "" : fe.getDefaultMessage()))
             .toList();
@@ -195,9 +202,15 @@ public class GlobalExceptionHandler {
             "An unexpected error occurred.", req);
     }
 
+    static String code(String title) {
+        return title.toLowerCase(java.util.Locale.ROOT).replaceAll("[^a-z0-9]+", "_").replaceAll("^_|_$", "");
+    }
+
     private ProblemDetail problem(HttpStatus status, String title, String detail, HttpServletRequest req) {
         ProblemDetail pd = ProblemDetail.forStatusAndDetail(status, detail == null ? "" : detail);
         pd.setTitle(title);
+        // what clients branch on: derived from the title, which is therefore part of the contract
+        pd.setProperty("code", code(title));
         pd.setType(URI.create("https://ares.martecyber.com/errors/" + status.value()));
         pd.setInstance(URI.create(req.getRequestURI()));
         pd.setProperty("timestamp", Instant.now().toString());

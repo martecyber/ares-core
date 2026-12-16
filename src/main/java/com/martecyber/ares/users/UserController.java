@@ -1,5 +1,8 @@
 package com.martecyber.ares.users;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.martecyber.ares.common.web.QueryRef;
 import com.martecyber.ares.common.PagedResponse;
 import com.martecyber.ares.users.dto.CreateUserRequest;
 import com.martecyber.ares.users.dto.ResetPasswordRequest;
@@ -12,6 +15,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.net.URI;
 
+@Tag(name = "Users and access")
 @RestController
 @RequestMapping("/api/v1/users")
 public class UserController {
@@ -22,6 +26,7 @@ public class UserController {
         this.service = service;
     }
 
+    @Operation(summary = "List users", operationId = "listUsers")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public PagedResponse<UserSummaryDto> list(
@@ -31,12 +36,14 @@ public class UserController {
         return PagedResponse.of(service.list(page, size), u -> u);
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get user", operationId = "getUser")
+    @GetMapping("/{userId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public UserSummaryDto get(@PathVariable Long id) {
+    public UserSummaryDto get(@PathVariable("userId") Long id) {
         return service.get(id);
     }
 
+    @Operation(summary = "Create user", operationId = "createUser")
     @PostMapping
     @PreAuthorize("hasRole('MSSP_ADMIN')")
     public ResponseEntity<UserSummaryDto> create(@Valid @RequestBody CreateUserRequest req) {
@@ -44,49 +51,55 @@ public class UserController {
         return ResponseEntity.created(URI.create("/api/v1/users/" + created.id())).body(created);
     }
 
-    @PatchMapping("/{id}")
+    @Operation(summary = "Update user", operationId = "updateUser")
+    @PatchMapping("/{userId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public UserSummaryDto update(@PathVariable Long id, @Valid @RequestBody UpdateUserRequest req) {
+    public UserSummaryDto update(@PathVariable("userId") Long id, @Valid @RequestBody UpdateUserRequest req) {
         return service.update(id, req);
     }
 
-    @PostMapping("/{id}/reset-password")
+    @Operation(summary = "Reset password", operationId = "resetPassword")
+    @PostMapping("/{userId}/reset-password")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> resetPassword(@PathVariable Long id, @Valid @RequestBody ResetPasswordRequest req) {
+    public ResponseEntity<Void> resetPassword(@PathVariable("userId") Long id, @Valid @RequestBody ResetPasswordRequest req) {
         service.resetPassword(id, req);
         return ResponseEntity.noContent().build();
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete user", operationId = "deleteUser")
+    @DeleteMapping("/{userId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable("userId") Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
-    @DeleteMapping("/{id}/permanent")
+    @Operation(summary = "Hard delete (user)", operationId = "hardDeleteUser")
+    @DeleteMapping("/{userId}/permanent")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> hardDelete(@PathVariable Long id) {
+    public ResponseEntity<Void> hardDelete(@PathVariable("userId") Long id) {
         service.hardDelete(id);
         return ResponseEntity.noContent().build();
     }
 
-    @PostMapping("/{id}/roles")
+    @Operation(summary = "Assign role (user)", operationId = "assignRoleUser")
+    @PostMapping("/{userId}/roles")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
     public UserSummaryDto assignRole(
-        @PathVariable Long id,
+        @PathVariable("userId") Long id,
         @RequestParam Long roleId,
-        @RequestParam Long organizationId
+        @QueryRef(value = QueryRef.Kind.ORGANIZATION, required = true) Long organizationId
     ) {
         return service.assignRole(id, roleId, organizationId);
     }
 
-    @DeleteMapping("/{id}/roles/{roleId}")
+    @Operation(summary = "Remove role (user)", operationId = "removeRoleUser")
+    @DeleteMapping("/{userId}/roles/{roleId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
     public ResponseEntity<Void> removeRole(
-        @PathVariable Long id,
+        @PathVariable("userId") Long id,
         @PathVariable Long roleId,
-        @RequestParam Long organizationId
+        @QueryRef(value = QueryRef.Kind.ORGANIZATION, required = true) Long organizationId
     ) {
         service.removeRole(id, roleId, organizationId);
         return ResponseEntity.noContent().build();
@@ -97,10 +110,11 @@ public class UserController {
      * Dedicated endpoint to keep PATCH semantics clean — `null` here means "clear",
      * distinct from "field missing" which PATCH would treat as "no change".
      */
-    @PutMapping("/{id}/holiday-calendar")
+    @Operation(summary = "Set holiday calendar", operationId = "setHolidayCalendar")
+    @PutMapping("/{userId}/holiday-calendar")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public UserSummaryDto setHolidayCalendar(@PathVariable Long id,
-                                              @RequestBody HolidayAssignRequest req) {
+    public UserSummaryDto setHolidayCalendar(@PathVariable("userId") Long id,
+                                              @Valid @RequestBody HolidayAssignRequest req) {
         return service.setHolidayCalendar(id, req == null ? null : req.calendarId());
     }
 

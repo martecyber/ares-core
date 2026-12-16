@@ -124,4 +124,8 @@ public interface ProjectRepository extends JpaRepository<Project, Long> {
         """, nativeQuery = true)
     List<Project> findInRange(@Param("rangeStart") LocalDate rangeStart,
                                  @Param("rangeEnd")   LocalDate rangeEnd);
+
+    boolean existsByCodeIgnoreCase(String code);
+
+    java.util.Optional<Project> findByCodeIgnoreCase(String code);
 }

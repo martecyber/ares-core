@@ -44,7 +44,7 @@ except ImportError:
 # single source of truth read at runtime (pyproject.toml isn't shipped alongside the
 # raw-script/.deb/.rpm installs, only this file is), used both to report `ares --version`
 # and to compare against the server's version for the auto-update check below.
-CLI_VERSION = "1.0.0-beta4"
+CLI_VERSION = "1.0.0-beta5"
 
 # ── Config ────────────────────────────────────────────────────────────────────
 
@@ -144,6 +144,9 @@ class AresClient:
         self.base = server.rstrip("/") + "/api/v1"
         self.session = requests.Session()
         self.session.headers.update({"X-API-Key": api_key, "Accept": "application/json"})
+        self._project_paths: dict = {}
+        self._org_codes: dict = {}
+        self._project_codes: dict = {}
 
     def get(self, path: str, params: dict = None) -> dict | list:
         r = self.session.get(f"{self.base}{path}", params=params, timeout=30)
@@ -170,17 +173,62 @@ class AresClient:
         r.raise_for_status()
         return r.json()
 
+    def project_path(self, project_id: int) -> str:
+        """The API addresses projects as /organizations/{slug}/projects/{code without that prefix}."""
+        if project_id not in self._project_paths:
+            slugs = {o["id"]: o["slug"] for o in self._all_pages("/organizations")}
+            for p in self._all_pages("/projects"):
+                slug = slugs[p["organizationId"]]
+                code, prefix = (p["code"] or str(p["id"])).lower(), f"{slug}-".lower()
+                ref = code[len(prefix):] if code.startswith(prefix) else code
+                self._project_paths[p["id"]] = f"/organizations/{slug}/projects/{ref}"
+        if project_id not in self._project_paths:
+            raise SystemExit(f"Project {project_id} not found.")
+        return self._project_paths[project_id]
+
+    def _all_pages(self, path: str):
+        page = 0
+        while True:
+            data = self.get(path, params={"page": page, "size": 200})
+            yield from data["items"]
+            if not data.get("hasMore"):
+                return
+            page += 1
+
+    def org_code(self, org_id: int) -> str:
+        """Query filters take codes, not ids."""
+        if not self._org_codes:
+            self._org_codes = {o["id"]: o["slug"] for o in self._all_pages("/organizations")}
+        if org_id not in self._org_codes:
+            raise SystemExit(f"Organization {org_id} not found.")
+        return self._org_codes[org_id]
+
+    def project_code(self, project_id: int) -> str:
+        if project_id not in self._project_codes:
+            self._project_codes = {p["id"]: p["code"] or str(p["id"]) for p in self._all_pages("/projects")}
+        if project_id not in self._project_codes:
+            raise SystemExit(f"Project {project_id} not found.")
+        return self._project_codes[project_id]
+
+    def asset_path(self, asset_id: int) -> str:
+        """The API addresses assets by code; this finds the path of one known by id."""
+        return self.get(f"/refs/assets/{asset_id}")["path"]
+
+    def asset_code(self, asset_id: int) -> str:
+        """Request bodies take codes, not ids."""
+        return self.get(f"/refs/assets/{asset_id}")["code"]
+
     def list_tools(self, project_id: int) -> list:
-        return self.get(f"/projects/{project_id}/imports/tools")
+        return self.get(f"{self.project_path(project_id)}/imports/tools")
 
     def list_orgs(self) -> list:
         return self.get("/organizations")["items"]
 
     def list_projects(self, org_id: int) -> list:
-        return self.get("/projects", params={"organizationId": org_id, "size": 200})["items"]
+        return self.get("/projects", params={"organization": self.org_code(org_id), "size": 200})["items"]
 
     def get_project(self, project_id: int) -> dict:
-        return self.get(f"/projects/{project_id}")
+        return self.get(self.project_path(project_id))
 
     def find_org(self, slug: str) -> Optional[dict]:
         for o in self.list_orgs():
@@ -214,15 +262,15 @@ class AresClient:
                     asset_type: str = None, q: str = None, aql: str = None,
                     page: int = 0, size: int = 50) -> dict:
         params = {"page": page, "size": size}
-        if org_id:     params["organizationId"] = org_id
-        if project_id: params["projectId"] = project_id
+        if org_id:     params["organization"] = self.org_code(org_id)
+        if project_id: params["project"] = self.project_code(project_id)
         if asset_type: params["type"] = asset_type
         if q:          params["q"] = q
         if aql:        params["aql"] = aql
         return self.get("/assets", params=params)
 
     def get_asset(self, asset_id: int) -> dict:
-        return self.get(f"/assets/{asset_id}")
+        return self.get(self.asset_path(asset_id))
 
     # ── Detection methods ────────────────────────────────────────────────────
     # AQL implementation plan, Phase 4: --aql is an alternative filtering mode to
@@ -232,7 +280,7 @@ class AresClient:
     def list_detections(self, project_id: int, severity: list = None, status: list = None,
                         source: list = None, q: str = None, aql: str = None,
                         page: int = 0, size: int = 50) -> dict:
-        params: dict = {"projectId": project_id, "page": page, "size": size}
+        params: dict = {"project": self.project_code(project_id), "page": page, "size": size}
         if severity: params["severity"] = severity
         if status:   params["status"] = status
         if source:   params["sourceType"] = source
@@ -247,13 +295,13 @@ class AresClient:
                          source_template_id: str = None, asset_id: int = None,
                          raw_data: str = None, status: str = "new") -> dict:
         severity = self._PRIORITY_TO_SEVERITY.get(priority.upper(), "info")
-        body: dict = {"projectId": project_id, "title": title, "severity": severity,
+        body: dict = {"project": self.project_code(project_id), "title": title, "severity": severity,
                       "status": status, "sourceType": source}
         if description:        body["description"] = description
         if source_template_id: body["sourceTemplateId"] = source_template_id
-        if asset_id:           body["assetId"] = asset_id
+        if asset_id:           body["asset"] = self.asset_code(asset_id)
         if raw_data:           body["rawData"] = raw_data
-        return self.post("/detections", json=body)
+        return self.post_json("/detections", body)
 
     # ── Finding methods ──────────────────────────────────────────────────────
 
@@ -261,8 +309,8 @@ class AresClient:
                       severity: list = None, include_drafts: bool = False,
                       q: str = None, aql: str = None, page: int = 0, size: int = 50) -> dict:
         params: dict = {"page": page, "size": size}
-        if org_id:     params["organizationId"] = org_id
-        if project_id: params["projectId"] = project_id
+        if org_id:     params["organization"] = self.org_code(org_id)
+        if project_id: params["project"] = self.project_code(project_id)
         if severity:   params["severity"] = severity
         if include_drafts: params["includeDrafts"] = "true"
         if q:          params["q"] = q
@@ -270,21 +318,21 @@ class AresClient:
         return self.get("/findings", params=params)
 
     def assign_asset_tag(self, asset_id: int, tag_id: int) -> dict:
-        return self.post_json(f"/assets/{asset_id}/tags/{tag_id}", {})
+        return self.post_json(f"{self.asset_path(asset_id)}/tags/{tag_id}", {})
 
     def unassign_asset_tag(self, asset_id: int, tag_id: int) -> dict:
-        self.delete(f"/assets/{asset_id}/tags/{tag_id}")
+        self.delete(f"{self.asset_path(asset_id)}/tags/{tag_id}")
         return self.get_asset(asset_id)
 
     # ── Tag methods ────────────────────────────────────────────────────────────
     # (org-scoped; assigned onto assets/detections via each entity's own
     #  /{id}/tags/{tagId} endpoints — see assign_asset_tag/unassign_asset_tag above)
 
-    def list_tags(self, org_id: int) -> list:
-        return self.get(f"/organizations/{org_id}/tags")
+    def list_tags(self, org_slug: str) -> list:
+        return self.get(f"/organizations/{org_slug}/tags")
 
-    def create_tag(self, org_id: int, name: str, color: str = None) -> dict:
-        return self.post_json(f"/organizations/{org_id}/tags", {"name": name, "color": color})
+    def create_tag(self, org_slug: str, name: str, color: str = None) -> dict:
+        return self.post_json(f"/organizations/{org_slug}/tags", {"name": name, "color": color})
 
     # ── Exploit methods ───────────────────────────────────────────────────────
     # NOTE for future AQL work: --cve/-q/--source are discrete, named filters —
@@ -414,22 +462,22 @@ def _fmt_size(n: int | None) -> str:
 
 # ── Tag helpers ───────────────────────────────────────────────────────────────
 
-def _resolve_or_create_tag(client: AresClient, org_id: int, name: str,
+def _resolve_or_create_tag(client: AresClient, org_slug: str, name: str,
                            color: str = None, create: bool = True) -> Optional[dict]:
     """Find an org tag by name (case-insensitive); create it if missing and
     create=True. Tags are org-scoped and name-unique, so 'add' resolve-or-creates
     while 'rm' only resolves (nothing to remove from a tag that was never created)."""
-    for t in client.list_tags(org_id):
+    for t in client.list_tags(org_slug):
         if t["name"].lower() == name.lower():
             return t
     if not create:
         return None
     try:
-        return client.create_tag(org_id, name, color)
+        return client.create_tag(org_slug, name, color)
     except requests.HTTPError as e:
         if e.response.status_code == 409:
             # Race: created by someone else between our list and create — refetch.
-            for t in client.list_tags(org_id):
+            for t in client.list_tags(org_slug):
                 if t["name"].lower() == name.lower():
                     return t
         raise
@@ -611,10 +659,8 @@ def print_scope(entries: list, fmt: str = "table"):
     print(f"\n{len(entries)} scope entr{'y' if len(entries) == 1 else 'ies'}")
 
 def print_exploits(data: dict, fmt: str = "table"):
-    # /kb/exploits returns a Spring Data Page (content/totalElements), not the
-    # items/total shape used by /assets and friends — different from print_assets.
-    items = data.get("content", [])
-    total = data.get("totalElements", len(items))
+    items = data.get("items", [])
+    total = data.get("total", len(items))
     if not items:
         if fmt != "list":
             print("No exploits found.")
@@ -674,7 +720,7 @@ def poll_import_until_done(client: "AresClient", project_id: int, import_id: int
     deadline = time.monotonic() + timeout
     last: dict = {}
     while time.monotonic() < deadline:
-        last = client.get(f"/projects/{project_id}/imports/{import_id}")
+        last = client.get(f"{client.project_path(project_id)}/imports/{import_id}")
         if last.get("status") in ("completed", "failed"):
             return last
         time.sleep(interval)
@@ -1163,7 +1209,7 @@ def cmd_load(args, cfg: dict = None, ctx: dict = None):
 
     print(f"Uploading {file_path.name} as '{tool}' to project {proj['code']}…")
     try:
-        started = client.post_file(f"/projects/{proj['id']}/imports", file_path, tool)
+        started = client.post_file(f"{client.project_path(proj['id'])}/imports", file_path, tool)
     except requests.HTTPError as e:
         print(f"Upload failed: {e.response.status_code} {e.response.text[:200]}", file=sys.stderr)
         sys.exit(1)
@@ -1210,7 +1256,7 @@ def cmd_exploits_pull(args, cfg: dict):
             except requests.HTTPError as e:
                 print(f"Error searching {token}: {e.response.status_code} {e.response.text[:200]}", file=sys.stderr)
                 continue
-            items = data.get("content", [])
+            items = data.get("items", [])
             if not items:
                 print(f"No exploits found for {token}.", file=sys.stderr)
                 continue
@@ -1289,7 +1335,7 @@ def cmd_tag_add(args, cfg: dict, ctx: dict = None):
     org = _require_tag_org(client, args, ctx)
     asset = _resolve_tag_asset(client, args, ctx)
     try:
-        tag = _resolve_or_create_tag(client, org["id"], args.tag, color=getattr(args, "color", None))
+        tag = _resolve_or_create_tag(client, org["slug"], args.tag, color=getattr(args, "color", None))
         updated = client.assign_asset_tag(asset["id"], tag["id"])
     except requests.HTTPError as e:
         print(f"Error: {e.response.status_code} {e.response.text[:200]}", file=sys.stderr); sys.exit(1)
@@ -1300,7 +1346,7 @@ def cmd_tag_rm(args, cfg: dict, ctx: dict = None):
     client = AresClient(cfg["server"], cfg["api_key"])
     org = _require_tag_org(client, args, ctx)
     asset = _resolve_tag_asset(client, args, ctx)
-    tag = _resolve_or_create_tag(client, org["id"], args.tag, create=False)
+    tag = _resolve_or_create_tag(client, org["slug"], args.tag, create=False)
     if not tag:
         print(f"Tag '{args.tag}' not found in {org['slug']}.", file=sys.stderr); sys.exit(1)
     try:

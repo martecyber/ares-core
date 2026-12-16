@@ -1,5 +1,8 @@
 package com.martecyber.ares.kb.wordlists;
 
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.martecyber.ares.common.PagedResponse;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -12,6 +15,7 @@ import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 
+@Tag(name = "Knowledge base")
 @RestController
 @RequestMapping("/api/v1/kb/wordlists")
 public class KbWordlistController {
@@ -24,31 +28,32 @@ public class KbWordlistController {
 
     // ── Folders ────────────────────────────────────────────────────────────
 
+    @Operation(summary = "List folders (kb wordlist)", operationId = "listFoldersKbWordlist")
     @GetMapping("/folders")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<KbWordlistFolderDto> listFolders() {
         return service.listFolders();
     }
 
+    @Operation(summary = "Create folder (kb wordlist)", operationId = "createFolderKbWordlist")
     @PostMapping("/folders")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public KbWordlistFolderDto createFolder(@RequestBody Map<String, Object> body) {
-        String name = (String) body.get("name");
-        Long parentId = body.get("parentId") != null
-            ? ((Number) body.get("parentId")).longValue()
-            : null;
-        return service.createFolder(name, parentId);
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    public KbWordlistFolderDto createFolder(@Valid @RequestBody NewFolderRequest body) {
+        return service.createFolder(body.name(), body.parentId());
     }
 
-    @DeleteMapping("/folders/{id}")
+    @Operation(summary = "Delete folder (kb wordlist)", operationId = "deleteFolderKbWordlist")
+    @DeleteMapping("/folders/{folderId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> deleteFolder(@PathVariable Long id) {
+    public ResponseEntity<Void> deleteFolder(@PathVariable("folderId") Long id) {
         service.deleteFolder(id);
         return ResponseEntity.noContent().build();
     }
 
     // ── Wordlists ──────────────────────────────────────────────────────────
 
+    @Operation(summary = "List wordlists", operationId = "listWordlists")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','AGENT')")
     public PagedResponse<KbWordlistDto> listWordlists(
@@ -63,8 +68,10 @@ public class KbWordlistController {
         return service.listWordlists(folderId, root, page, Math.min(size, 200), q, sortBy, sortDir);
     }
 
+    @Operation(summary = "Upload (kb wordlist)", operationId = "uploadKbWordlist")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('MSSP_ADMIN')")
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
     public KbWordlistDto upload(
         @RequestParam("file") MultipartFile file,
         @RequestParam(required = false) Long folderId,
@@ -73,6 +80,7 @@ public class KbWordlistController {
         return service.upload(file, folderId, description);
     }
 
+    @Operation(summary = "Upload zip (kb wordlist)", operationId = "uploadZipKbWordlist")
     @PostMapping(path = "/upload-zip", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasRole('MSSP_ADMIN')")
     public List<KbWordlistDto> uploadZip(
@@ -83,23 +91,26 @@ public class KbWordlistController {
         return service.uploadZip(file, folderId, importAllTypes);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete kb wordlist", operationId = "deleteKbWordlist")
+    @DeleteMapping("/{wordlistId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable("wordlistId") Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
-    @DeleteMapping("/bulk")
+    @Operation(summary = "Bulk delete (kb wordlist)", operationId = "bulkDeleteKbWordlist")
+    @PostMapping("/bulk-delete")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> bulkDelete(@RequestBody List<Long> ids) {
+    public ResponseEntity<Void> bulkDelete(@Valid @RequestBody List<Long> ids) {
         if (ids != null && !ids.isEmpty()) service.bulkDelete(ids);
         return ResponseEntity.noContent().build();
     }
 
-    @GetMapping("/{id}/content")
+    @Operation(summary = "Get content (kb wordlist)", operationId = "getContentKbWordlist")
+    @GetMapping("/{wordlistId}/content")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','AGENT')")
-    public ResponseEntity<byte[]> getContent(@PathVariable Long id) {
+    public ResponseEntity<byte[]> getContent(@PathVariable("wordlistId") Long id) {
         KbWordlistDto meta = service.getMetadata(id);
         byte[] bytes = service.getContent(id);
         return ResponseEntity.ok()
@@ -108,9 +119,10 @@ public class KbWordlistController {
             .body(bytes);
     }
 
-    @GetMapping("/{id}/metadata")
+    @Operation(summary = "Get metadata (kb wordlist)", operationId = "getMetadataKbWordlist")
+    @GetMapping("/{wordlistId}/metadata")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','AGENT')")
-    public KbWordlistDto getMetadata(@PathVariable Long id) {
+    public KbWordlistDto getMetadata(@PathVariable("wordlistId") Long id) {
         return service.getMetadata(id);
     }
 }

@@ -21,7 +21,12 @@ public class OpenApiConfig {
         return new OpenAPI()
             .info(new Info()
                 .title("Ares ASM — API core")
-                .description("REST API for the Ares Attack Surface Management platform.")
+                .description("""
+                    REST API for the Ares Attack Surface Management platform.
+
+                    Authenticate with a personal API key in the `X-API-Key` header (Profile → API Keys);
+                    you can do with it what your user can do. Organizations, projects, findings and assets
+                    are addressed by code. Errors are `application/problem+json`.""")
                 .version("v1")
                 .contact(new Contact().name("Martecyber").url("https://martecyber.com"))
                 .license(new License().name("Proprietary")))

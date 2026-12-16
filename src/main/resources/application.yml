@@ -61,11 +61,17 @@ sentry:
 
 springdoc:
   api-docs:
-    path: /v3/api-docs
+    # under /api/v1 so it gets the same authentication, CORS and proxying as everything else
+    path: /api/v1/openapi
   swagger-ui:
-    path: /swagger-ui.html
-    operations-sorter: method
-    tags-sorter: alpha
+    # the platform has its own page (API reference), which can send the user's session
+    enabled: false
+  # plugins add and remove endpoints at runtime
+  cache:
+    disabled: true
+  paths-to-match: /api/v1/**
+  # internal endpoints of the UI and CLI, and the agent protocol
+  paths-to-exclude: /api/v1/auth/**, /api/v1/cli/**, /api/v1/agent/**, /api/v1/users/me/cli-device-auth/**
 
 server:
   port: 8888

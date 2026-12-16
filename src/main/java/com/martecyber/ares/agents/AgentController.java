@@ -1,5 +1,8 @@
 package com.martecyber.ares.agents;
 
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.martecyber.ares.agents.dto.AgentDto;
 import com.martecyber.ares.agents.dto.AgentRequests.*;
 import com.martecyber.ares.agents.pools.AgentPool;
@@ -21,6 +24,7 @@ import java.util.List;
  * Admin endpoints for managing agents in an org's inventory. Agent-originated traffic
  * (enrollment, heartbeat, …) lives in {@link AgentRuntimeController} under /api/v1/agent.
  */
+@Tag(name = "Agents")
 @RestController
 @RequestMapping("/api/v1/agents")
 public class AgentController {
@@ -40,6 +44,7 @@ public class AgentController {
         this.poolRepo = poolRepo;
     }
 
+    @Operation(summary = "List agents", operationId = "listAgents")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public PagedResponse<AgentDto> list(
@@ -49,37 +54,42 @@ public class AgentController {
         return PagedResponse.of(service.list(page, size), a -> a);
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get agent", operationId = "getAgent")
+    @GetMapping("/{agentId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public AgentDto get(@PathVariable Long id) {
+    public AgentDto get(@PathVariable("agentId") Long id) {
         return service.get(id);
     }
 
+    @Operation(summary = "Create agent", operationId = "createAgent")
     @PostMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<CreateAgentResponse> create(@RequestBody CreateAgent req, Authentication auth) {
+    public ResponseEntity<CreateAgentResponse> create(@Valid @RequestBody CreateAgent req, Authentication auth) {
         Long createdBy = parseUserId(auth);
         CreateAgentResponse out = service.create(req, createdBy);
         return ResponseEntity.status(HttpStatus.CREATED).body(out);
     }
 
-    @PatchMapping("/{id}")
+    @Operation(summary = "Update agent", operationId = "updateAgent")
+    @PatchMapping("/{agentId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public AgentDto update(@PathVariable Long id, @RequestBody UpdateAgent req) {
+    public AgentDto update(@PathVariable("agentId") Long id, @Valid @RequestBody UpdateAgent req) {
         return service.update(id, req);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete agent", operationId = "deleteAgent")
+    @DeleteMapping("/{agentId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable("agentId") Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
     /** Pools this agent is a member of. Powers the detail view. */
-    @GetMapping("/{id}/pools")
+    @Operation(summary = "Pools for (agent)", operationId = "poolsForAgent")
+    @GetMapping("/{agentId}/pools")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public List<PoolDto> poolsFor(@PathVariable Long id) {
+    public List<PoolDto> poolsFor(@PathVariable("agentId") Long id) {
         service.get(id); // 404 if absent
         var memberships = memberRepo.findByAgentId(id);
         if (memberships.isEmpty()) return List.of();
@@ -94,9 +104,10 @@ public class AgentController {
     }
 
     /** Recent tasks (any status) executed by this agent. */
-    @GetMapping("/{id}/tasks")
+    @Operation(summary = "Tasks for (agent)", operationId = "tasksForAgent")
+    @GetMapping("/{agentId}/tasks")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public PagedResponse<TaskDto> tasksFor(@PathVariable Long id,
+    public PagedResponse<TaskDto> tasksFor(@PathVariable("agentId") Long id,
                                             @RequestParam(defaultValue = "0") int page,
                                             @RequestParam(defaultValue = "20") int size) {
         service.get(id); // 404 if absent

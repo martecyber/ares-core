@@ -32,26 +32,26 @@ public class ReportFieldTypeService {
     }
 
     @Transactional
-    public ReportFieldTypeDto create(Map<String, Object> body) {
+    public ReportFieldTypeDto create(NewReportFieldTypeRequest body) {
         OffsetDateTime now = OffsetDateTime.now();
         ReportFieldType t = new ReportFieldType();
-        t.setName(str(body, "name"));
-        t.setLabel(str(body, "label"));
-        t.setDescription(str(body, "description"));
-        t.setSortOrder(body.containsKey("sortOrder") ? ((Number) body.get("sortOrder")).intValue() : 0);
-        t.setRequired(Boolean.TRUE.equals(body.get("required")));
+        t.setName(body.name());
+        t.setLabel(body.label());
+        t.setDescription(body.description());
+        t.setSortOrder(body.sortOrder() != null ? body.sortOrder() : 0);
+        t.setRequired(Boolean.TRUE.equals(body.required()));
         t.setCreatedAt(now);
         t.setUpdatedAt(now);
         return toDto(repo.save(t));
     }
 
     @Transactional
-    public ReportFieldTypeDto update(Long id, Map<String, Object> body) {
+    public ReportFieldTypeDto update(Long id, ReportFieldTypeUpdateRequest body) {
         ReportFieldType t = repo.findById(id).orElseThrow(() -> NotFoundException.of("report_field_type", id));
-        if (body.containsKey("label")) t.setLabel(str(body, "label"));
-        if (body.containsKey("description")) t.setDescription(str(body, "description"));
-        if (body.containsKey("sortOrder")) t.setSortOrder(((Number) body.get("sortOrder")).intValue());
-        if (body.containsKey("required")) t.setRequired(Boolean.TRUE.equals(body.get("required")));
+        if (body.label() != null) t.setLabel(body.label());
+        if (body.description() != null) t.setDescription(body.description().isNull() ? null : body.description().asText());
+        if (body.sortOrder() != null) t.setSortOrder(body.sortOrder());
+        if (body.required() != null) t.setRequired(body.required());
         t.setUpdatedAt(OffsetDateTime.now());
         return toDto(repo.save(t));
     }
@@ -65,14 +65,14 @@ public class ReportFieldTypeService {
     // ── Field templates ───────────────────────────────────────────────────────
 
     @Transactional
-    public ReportFieldTypeDto.FieldTemplateDto createTemplate(Long typeId, Map<String, Object> body) {
+    public ReportFieldTypeDto.FieldTemplateDto createTemplate(Long typeId, NewFieldTemplateRequest body) {
         if (!repo.existsById(typeId)) throw NotFoundException.of("report_field_type", typeId);
         OffsetDateTime now = OffsetDateTime.now();
         ReportFieldTemplate t = new ReportFieldTemplate();
         t.setFieldTypeId(typeId);
-        t.setName(str(body, "name"));
-        t.setContent(str(body, "content"));
-        t.setDefault(Boolean.TRUE.equals(body.get("isDefault")));
+        t.setName(body.name());
+        t.setContent(body.content());
+        t.setDefault(Boolean.TRUE.equals(body.isDefault()));
         t.setCreatedAt(now);
         t.setUpdatedAt(now);
         if (t.isDefault()) templateRepo.clearOtherDefaults(typeId, -1L);
@@ -82,14 +82,14 @@ public class ReportFieldTypeService {
     }
 
     @Transactional
-    public ReportFieldTypeDto.FieldTemplateDto updateTemplate(Long typeId, Long tplId, Map<String, Object> body) {
+    public ReportFieldTypeDto.FieldTemplateDto updateTemplate(Long typeId, Long tplId, FieldTemplateUpdateRequest body) {
         ReportFieldTemplate t = templateRepo.findById(tplId)
             .orElseThrow(() -> NotFoundException.of("report_field_template", tplId));
         if (!t.getFieldTypeId().equals(typeId)) throw new IllegalArgumentException("Template does not belong to this field type");
-        if (body.containsKey("name")) t.setName(str(body, "name"));
-        if (body.containsKey("content")) t.setContent(str(body, "content"));
-        if (body.containsKey("isDefault")) {
-            t.setDefault(Boolean.TRUE.equals(body.get("isDefault")));
+        if (body.name() != null) t.setName(body.name());
+        if (body.content() != null) t.setContent(body.content());
+        if (body.isDefault() != null) {
+            t.setDefault(body.isDefault());
             if (t.isDefault()) templateRepo.clearOtherDefaults(typeId, tplId);
         }
         t.setUpdatedAt(OffsetDateTime.now());

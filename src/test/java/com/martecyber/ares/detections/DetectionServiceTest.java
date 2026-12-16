@@ -118,7 +118,12 @@ class DetectionServiceTest {
         workflowEventDispatcher = mock(WorkflowEventDispatcher.class);
         aqlVariableExpander = mock(com.martecyber.ares.aql.compile.AqlVariableExpander.class);
 
-        service = new DetectionService(repo, affectedRepo, affectionRepo, findingRepo, scoreTypeRepo,
+        var findingCodes = new com.martecyber.ares.findings.FindingCodes(findingRepo,
+            mock(com.martecyber.ares.findings.FindingCodeHistoryRepository.class));
+        var project = new com.martecyber.ares.projects.Project();
+        project.setCode("ACME-PT-26-01");
+        when(projectRepo.findById(10L)).thenReturn(java.util.Optional.of(project));
+        service = new DetectionService(repo, affectedRepo, affectionRepo, findingRepo, findingCodes, scoreTypeRepo,
             findingStatusRepo, findingStatusHistoryRepo, assetRepo, referenceCatalogRepo, referenceService, cveRepo, historyRepo,
             userRepo, tagRepo, tagCatalogRepo, projectRepo, iterationStatsService, orgScope, aqlRegistry,
             statusRepo, statusTransitionRepo, workflowEventDispatcher, aqlVariableExpander,
@@ -821,14 +826,14 @@ class DetectionServiceTest {
         when(statusRepo.findByName("new")).thenReturn(Optional.of(status(1L, "new", true)));
         when(statusRepo.findByName("affected")).thenReturn(Optional.of(status(4L, "affected", false)));
         when(findingStatusRepo.findByName("open")).thenReturn(Optional.of(findingStatus(1L, "open")));
-        when(findingRepo.countByProjectId(10L)).thenReturn(0L);
         when(assetRepo.findById(200L)).thenReturn(Optional.of(asset(200L, "AST-2", "b")));
 
         var req = new EscalateDetectionRequest("new_finding", null, "Escalated title", "critical", 10L, 200L);
         DetectionDto dto = service.escalate(1L, req);
 
         assertEquals("affected", dto.status());
-        verify(findingRepo).save(argThat(f -> "Escalated title".equals(f.getTitle()) && "critical".equals(f.getSeverity())));
+        verify(findingRepo).save(argThat(f -> "Escalated title".equals(f.getTitle()) && "critical".equals(f.getSeverity())
+            && "ACME-PT-26-01-1".equals(f.getCode())));
         verify(affectionRepo, times(2)).save(any());
         verify(findingStatusHistoryRepo).save(any());
     }
@@ -879,8 +884,6 @@ class DetectionServiceTest {
         when(statusTransitionRepo.findToStatusIdsByFromStatusId(1L)).thenReturn(List.of(4L));
         when(statusTransitionRepo.findToStatusIdsByFromStatusId(2L)).thenReturn(List.of(4L));
         when(findingStatusRepo.findByName("open")).thenReturn(Optional.of(findingStatus(1L, "open")));
-        when(findingRepo.countByProjectId(10L)).thenReturn(0L);
-        when(affectionRepo.countByFindingId(any())).thenReturn(0L);
         // Override the passthrough save() stubs from setUp() — a mock save() never runs real
         // @GeneratedValue identity assignment, so simulate it to exercise the id-returning path.
         when(findingRepo.save(any())).thenAnswer(inv -> {

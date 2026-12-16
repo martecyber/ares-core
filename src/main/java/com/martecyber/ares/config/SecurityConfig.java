@@ -40,11 +40,10 @@ public class SecurityConfig {
             .csrf(csrf -> csrf.disable())
             .cors(withDefaults())
             .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-            .exceptionHandling(e -> e.authenticationEntryPoint(entryPoint))
+            .exceptionHandling(e -> e.authenticationEntryPoint(entryPoint).accessDeniedHandler(entryPoint))
             .authorizeHttpRequests(auth -> auth
                 .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
                 .requestMatchers("/actuator/health", "/actuator/info").permitAll()
-                .requestMatchers("/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html").permitAll()
                 .requestMatchers("/api/v1/ping").permitAll()
                 .requestMatchers("/api/v1/versions").permitAll()
                 .requestMatchers("/api/v1/license", "/api/v1/license/text").permitAll()
@@ -58,8 +57,7 @@ public class SecurityConfig {
                 // (WebhookSignatureService), not a session/token, since the caller is an
                 // external system with no Ares account.
                 .requestMatchers(HttpMethod.POST, "/api/v1/webhooks/in/*").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/profile/*/avatar").permitAll()
-                .requestMatchers(HttpMethod.GET, "/api/v1/organizations/*/logo").permitAll()
+                .requestMatchers(HttpMethod.GET, "/api/v1/users/*/avatar").permitAll()
                 // editor-images used to be here too — now requires auth, see
                 // EditorImageController/EditorImageService's own docs for why.
                 .anyRequest().authenticated()

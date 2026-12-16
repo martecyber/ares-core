@@ -1,5 +1,8 @@
 package com.martecyber.ares.dashboards;
 
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.martecyber.ares.dashboards.dto.DashboardPresentationDtos.*;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -9,6 +12,7 @@ import java.util.List;
 
 /** SOC-screen dashboard presentations — entirely staff-only (no client-facing use case at all),
  *  so unlike {@link DashboardController} the role gate lives fully at the class level here. */
+@Tag(name = "Dashboards")
 @RestController
 @RequestMapping("/api/v1/dashboard-presentations")
 @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
@@ -20,34 +24,41 @@ public class DashboardPresentationController {
         this.service = service;
     }
 
+    @Operation(summary = "List dashboard presentations", operationId = "listDashboardPresentations")
     @GetMapping
     public List<PresentationSummary> list() {
         return service.list();
     }
 
-    @GetMapping("/{id}")
-    public PresentationDto get(@PathVariable Long id) {
+    @Operation(summary = "Get dashboard presentation", operationId = "getDashboardPresentation")
+    @GetMapping("/{dashboardPresentationId}")
+    public PresentationDto get(@PathVariable("dashboardPresentationId") Long id) {
         return service.get(id);
     }
 
+    @Operation(summary = "Create dashboard presentation", operationId = "createDashboardPresentation")
     @PostMapping
-    public PresentationSummary create(@RequestBody CreatePresentationRequest req) {
+    @org.springframework.web.bind.annotation.ResponseStatus(org.springframework.http.HttpStatus.CREATED)
+    public PresentationSummary create(@Valid @RequestBody CreatePresentationRequest req) {
         return service.create(req);
     }
 
-    @PutMapping("/{id}")
-    public PresentationSummary update(@PathVariable Long id, @RequestBody UpdatePresentationRequest req) {
+    @Operation(summary = "Update dashboard presentation", operationId = "updateDashboardPresentation")
+    @PutMapping("/{dashboardPresentationId}")
+    public PresentationSummary update(@PathVariable("dashboardPresentationId") Long id, @Valid @RequestBody UpdatePresentationRequest req) {
         return service.update(id, req);
     }
 
-    @DeleteMapping("/{id}")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    @Operation(summary = "Delete dashboard presentation", operationId = "deleteDashboardPresentation")
+    @DeleteMapping("/{dashboardPresentationId}")
+    public ResponseEntity<Void> delete(@PathVariable("dashboardPresentationId") Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
-    @PutMapping("/{id}/items")
-    public ResponseEntity<Void> saveItems(@PathVariable Long id, @RequestBody SavePresentationItemsRequest req) {
+    @Operation(summary = "Save items (dashboard presentation)", operationId = "saveItemsDashboardPresentation")
+    @PutMapping("/{dashboardPresentationId}/items")
+    public ResponseEntity<Void> saveItems(@PathVariable("dashboardPresentationId") Long id, @Valid @RequestBody SavePresentationItemsRequest req) {
         service.saveItems(id, req);
         return ResponseEntity.noContent().build();
     }

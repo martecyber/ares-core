@@ -1,5 +1,7 @@
 package com.martecyber.ares.common;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.http.MediaType;
@@ -20,6 +22,7 @@ import java.nio.charset.StandardCharsets;
  * running app over a network can reach the corresponding source — a license notice alone
  * doesn't satisfy that without a working link to get the code.
  */
+@Tag(name = "Platform")
 @RestController
 @RequestMapping("/api/v1/license")
 public class LicenseController {
@@ -66,6 +69,7 @@ public class LicenseController {
         String sourceUrlCore, String sourceUrlUi, String sourceUrlAgent, String sourceUrlCli
     ) {}
 
+    @Operation(summary = "Info (license)", operationId = "infoLicense")
     @GetMapping
     public LicenseInfoDto info() {
         return new LicenseInfoDto(spdxId, licenseName, licenseUrl,
@@ -73,6 +77,7 @@ public class LicenseController {
     }
 
     /** Full AGPL-3.0 text, verbatim from the bundled LICENSE file. */
+    @Operation(summary = "Text (license)", operationId = "textLicense")
     @GetMapping(value = "/text", produces = MediaType.TEXT_PLAIN_VALUE + ";charset=UTF-8")
     public String text() {
         return licenseText;

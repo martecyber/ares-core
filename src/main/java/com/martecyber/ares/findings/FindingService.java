@@ -1,5 +1,6 @@
 package com.martecyber.ares.findings;
 
+import com.martecyber.ares.common.EntityCodes;
 import com.martecyber.ares.assets.Asset;
 import com.martecyber.ares.assets.AssetRepository;
 import com.martecyber.ares.common.NotFoundException;
@@ -35,6 +36,7 @@ import java.util.stream.Collectors;
 public class FindingService {
 
     private final FindingRepository repo;
+    private final FindingCodes codes;
     private final FindingStatusRepository statusRepo;
     private final FindingStatusTransitionRepository transitionRepo;
     private final FindingStatusHistoryRepository historyRepo;
@@ -64,6 +66,7 @@ public class FindingService {
 
     public FindingService(
         FindingRepository repo,
+        FindingCodes codes,
         FindingStatusRepository statusRepo,
         FindingStatusTransitionRepository transitionRepo,
         FindingStatusHistoryRepository historyRepo,
@@ -90,6 +93,7 @@ public class FindingService {
     ) {
         this.aqlVariableExpander = aqlVariableExpander;
         this.repo = repo;
+        this.codes = codes;
         this.aqlRegistry = aqlRegistry;
         this.workflowEventDispatcher = workflowEventDispatcher;
         this.statusRepo = statusRepo;
@@ -466,10 +470,9 @@ public class FindingService {
         // Assign temp code immediately: {ENG_CODE}[-{iterLabel}]-TEMP-{n}
         String draftIterLabel = com.martecyber.ares.projects.MonitorIterationHelper
             .computeLabel(project.getIterationCadence(), java.time.LocalDate.now());
-        long tempSeq = repo.countByProjectId(req.projectId()) + 1;
-        f.setCode(draftIterLabel != null
-            ? engCode + "-" + draftIterLabel + "-TEMP-" + tempSeq
-            : engCode + "-TEMP-" + tempSeq);
+        f.setCode(codes.next(draftIterLabel != null
+            ? engCode + "-" + draftIterLabel + "-TEMP-"
+            : engCode + "-TEMP-"));
 
         // ── Fields ────────────────────────────────────────────────────────────
         // At most one field per type per finding — explicit request fields win (the create
@@ -662,17 +665,16 @@ public class FindingService {
         Finding f = repo.findById(id).orElseThrow(() -> NotFoundException.of("finding", id));
         requireOwnProject(f, projectId);
         if (!f.isDraft()) return buildFullDto(f);
-        return doPublish(f, repo.countPublishedByProjectId(f.getProjectId()) + 1);
+        return doPublish(f);
     }
 
     @Transactional
     public List<FindingDto> publishBatch(Long projectId, List<Long> ids) {
         if (!projectRepo.existsById(projectId)) throw NotFoundException.of("project", projectId);
         List<Finding> findings = repo.findDraftsByIdsOrderBySeverity(ids);
-        long nextSeq = repo.countPublishedByProjectId(projectId) + 1;
         List<FindingDto> result = new ArrayList<>();
         for (Finding f : findings) {
-            result.add(doPublish(f, nextSeq++));
+            result.add(doPublish(f));
         }
         return result;
     }
@@ -683,15 +685,14 @@ public class FindingService {
         FindingStatus readyStatus = statusRepo.findByName("ready_to_publish")
             .orElseThrow(() -> new IllegalStateException("Status 'ready_to_publish' not found"));
         List<Finding> findings = repo.findReadyToPublishOrderBySeverity(projectId, readyStatus.getId());
-        long nextSeq = repo.countPublishedByProjectId(projectId) + 1;
         List<FindingDto> result = new ArrayList<>();
         for (Finding f : findings) {
-            result.add(doPublish(f, nextSeq++));
+            result.add(doPublish(f));
         }
         return result;
     }
 
-    private FindingDto doPublish(Finding f, long seq) {
+    private FindingDto doPublish(Finding f) {
         var project = projectRepo.findById(f.getProjectId())
             .orElseThrow(() -> NotFoundException.of("project", f.getProjectId()));
         String engCode = project.getCode() != null ? project.getCode() : String.valueOf(f.getProjectId());
@@ -705,11 +706,10 @@ public class FindingService {
         String iterLabel = com.martecyber.ares.projects.MonitorIterationHelper
             .resolveActiveLabel(project, projectRepo);
         if (iterLabel != null) {
-            long iterSeq = repo.countPublishedByProjectAndLabel(f.getProjectId(), iterLabel) + 1;
-            f.setCode(engCode + "-" + iterLabel + "-" + iterSeq);
+            codes.replace(f, codes.next(engCode + "-" + iterLabel + "-"));
             f.setIterationLabel(iterLabel);
         } else {
-            f.setCode(engCode + "-" + seq);
+            codes.replace(f, codes.next(engCode + "-"));
         }
 
         f.setDraft(false);
@@ -765,8 +765,7 @@ public class FindingService {
         }
 
         String engCode = project.getCode() != null ? project.getCode() : String.valueOf(f.getProjectId());
-        long iterSeq = repo.countPublishedByProjectAndLabel(f.getProjectId(), targetLabel) + 1;
-        f.setCode(engCode + "-" + targetLabel + "-" + iterSeq);
+        codes.replace(f, codes.next(engCode + "-" + targetLabel + "-"));
         f.setIterationLabel(targetLabel);
         f.setUpdatedAt(OffsetDateTime.now());
         repo.save(f);
@@ -1243,7 +1242,7 @@ public class FindingService {
 
     /** Generates the next sequential affection code: {findingCode}-{n} */
     public String generateAffectionCode(Long findingId, String findingCodePrefix) {
-        long next = affectionRepo.countByFindingId(findingId) + 1;
-        return findingCodePrefix + "-" + next;
+        String prefix = findingCodePrefix + "-";
+        return prefix + EntityCodes.nextNumber(prefix, affectionRepo.findCodesByFindingId(findingId));
     }
 }

@@ -51,6 +51,6 @@ public final class MessagingDtos {
                 g.getProjectId(), g.isActive(), g.getCreatedAt());
         }
     }
-    public record CreateGrantRequest(Long organizationId, Long projectId) {}
+    public record CreateGrantRequest(@com.fasterxml.jackson.annotation.JsonProperty("organization") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.ORGANIZATION) @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Organization code") Long organizationId, @com.fasterxml.jackson.annotation.JsonProperty("project") @com.martecyber.ares.common.web.ByCode(com.martecyber.ares.common.web.QueryRef.Kind.PROJECT) @io.swagger.v3.oas.annotations.media.Schema(type = "string", description = "Project code") Long projectId) {}
 }
 

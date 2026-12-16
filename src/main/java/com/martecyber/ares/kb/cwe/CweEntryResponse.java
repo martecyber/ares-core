@@ -1,0 +1,61 @@
+package com.martecyber.ares.kb.cwe;
+
+/** What the API returns for a CweEntry. */
+public record CweEntryResponse(
+    Long id,
+    String cweId,
+    String code,
+    String name,
+    String type,
+    String abstraction,
+    String status,
+    String description,
+    String extendedDescription,
+    java.util.List<com.martecyber.ares.kb.cwe.CweEntry.Consequence> consequences,
+    java.util.List<com.martecyber.ares.kb.cwe.CweEntry.Mitigation> mitigations,
+    java.util.List<String> parentIds,
+    java.util.List<String> childIds,
+    java.util.List<String> relatedCapecIds,
+    String likelihoodOfExploit,
+    java.util.List<String> applicablePlatforms,
+    java.util.List<String> observedExamples,
+    com.martecyber.ares.kb.cwe.CweEntry.VulnerabilityMapping vulnerabilityMapping,
+    java.time.Instant syncedAt,
+    String sourceVersion,
+    java.util.List<com.martecyber.ares.kb.cwe.CweEntry.RelatedWeakness> relatedWeaknesses,
+    java.util.List<com.martecyber.ares.kb.cwe.CweEntry.Reference> references,
+    java.util.List<com.martecyber.ares.kb.cwe.CweEntry.Membership> memberships,
+    java.util.List<com.martecyber.ares.kb.cwe.CweEntry.Note> notes,
+    java.util.List<com.martecyber.ares.kb.cwe.CweEntry.AlternateTerm> alternateTerms,
+    java.util.List<com.martecyber.ares.kb.cwe.CweEntry.DetectionMethod> detectionMethods
+) {
+    public static CweEntryResponse of(CweEntry e) {
+        return e == null ? null : new CweEntryResponse(
+            e.getId(),
+            e.getCweId(),
+            e.getCode(),
+            e.getName(),
+            e.getType(),
+            e.getAbstraction(),
+            e.getStatus(),
+            e.getDescription(),
+            e.getExtendedDescription(),
+            e.getConsequences(),
+            e.getMitigations(),
+            e.getParentIds(),
+            e.getChildIds(),
+            e.getRelatedCapecIds(),
+            e.getLikelihoodOfExploit(),
+            e.getApplicablePlatforms(),
+            e.getObservedExamples(),
+            e.getVulnerabilityMapping(),
+            e.getSyncedAt(),
+            e.getSourceVersion(),
+            e.getRelatedWeaknesses(),
+            e.getReferences(),
+            e.getMemberships(),
+            e.getNotes(),
+            e.getAlternateTerms(),
+            e.getDetectionMethods());
+    }
+}

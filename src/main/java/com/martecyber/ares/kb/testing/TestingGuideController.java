@@ -1,5 +1,8 @@
 package com.martecyber.ares.kb.testing;
 
+import jakarta.validation.Valid;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
 import com.martecyber.ares.common.PagedResponse;
 import com.martecyber.ares.kb.testing.dto.TestingGuideDto;
 import com.martecyber.ares.kb.testing.dto.TestingGuidePointDto;
@@ -15,6 +18,7 @@ import java.net.URI;
 import java.util.List;
 
 /** KB endpoint for reusable testing checklists (guides + their points). */
+@Tag(name = "Knowledge base")
 @RestController
 @RequestMapping("/api/v1/kb/testing-guides")
 public class TestingGuideController {
@@ -25,6 +29,7 @@ public class TestingGuideController {
         this.service = service;
     }
 
+    @Operation(summary = "List testing guides", operationId = "listTestingGuides")
     @GetMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public PagedResponse<TestingGuideDto> list(
@@ -34,40 +39,45 @@ public class TestingGuideController {
         return PagedResponse.of(service.list(page, size), g -> g);
     }
 
-    @GetMapping("/{id}")
+    @Operation(summary = "Get testing guide", operationId = "getTestingGuide")
+    @GetMapping("/{testingGuideId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public TestingGuideDto get(@PathVariable Long id) {
+    public TestingGuideDto get(@PathVariable("testingGuideId") Long id) {
         return service.get(id);
     }
 
+    @Operation(summary = "Create testing guide", operationId = "createTestingGuide")
     @PostMapping
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<TestingGuideDto> create(@RequestBody TestingGuideService.GuideRequest req) {
+    public ResponseEntity<TestingGuideDto> create(@Valid @RequestBody TestingGuideService.GuideRequest req) {
         TestingGuideDto created = service.create(req);
         return ResponseEntity.status(HttpStatus.CREATED)
             .location(URI.create("/api/v1/kb/testing-guides/" + created.id()))
             .body(created);
     }
 
-    @PutMapping("/{id}")
+    @Operation(summary = "Update testing guide", operationId = "updateTestingGuide")
+    @PutMapping("/{testingGuideId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public TestingGuideDto update(@PathVariable Long id,
-                                  @RequestBody TestingGuideService.GuideRequest req) {
+    public TestingGuideDto update(@PathVariable("testingGuideId") Long id,
+                                  @Valid @RequestBody TestingGuideService.GuideRequest req) {
         return service.update(id, req);
     }
 
-    @DeleteMapping("/{id}")
+    @Operation(summary = "Delete testing guide", operationId = "deleteTestingGuide")
+    @DeleteMapping("/{testingGuideId}")
     @PreAuthorize("hasRole('MSSP_ADMIN')")
-    public ResponseEntity<Void> delete(@PathVariable Long id) {
+    public ResponseEntity<Void> delete(@PathVariable("testingGuideId") Long id) {
         service.delete(id);
         return ResponseEntity.noContent().build();
     }
 
     // ── Export / import ─────────────────────────────────────────────────────────
 
-    @GetMapping("/{id}/export")
+    @Operation(summary = "Export one (testing guide)", operationId = "exportOneTestingGuide")
+    @GetMapping("/{testingGuideId}/export")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<ImportGuideRequest> exportOne(@PathVariable Long id) {
+    public ResponseEntity<ImportGuideRequest> exportOne(@PathVariable("testingGuideId") Long id) {
         ImportGuideRequest data = service.exportOne(id);
         String filename = "testing-guide-" + id + ".json";
         return ResponseEntity.ok()
@@ -76,9 +86,10 @@ public class TestingGuideController {
             .body(data);
     }
 
+    @Operation(summary = "Export zip (testing guide)", operationId = "exportZipTestingGuide")
     @PostMapping("/export-zip")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public ResponseEntity<byte[]> exportZip(@RequestBody List<Long> ids) {
+    public ResponseEntity<byte[]> exportZip(@Valid @RequestBody List<Long> ids) {
         byte[] zip = service.exportZip(ids);
         return ResponseEntity.ok()
             .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"testing-guides.zip\"")
@@ -88,6 +99,7 @@ public class TestingGuideController {
 
     /** Accepts one or more .json files (one guide each) or .zip files (a batch, as
      *  produced by export-zip). Creates a new guide (with all its points) per entry. */
+    @Operation(summary = "Import files (testing guide)", operationId = "importFilesTestingGuide")
     @PostMapping(value = "/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public TestingGuideImportResult importFiles(@RequestParam("files") List<MultipartFile> files) {
@@ -108,22 +120,25 @@ public class TestingGuideController {
 
     // ── Points ─────────────────────────────────────────────────────────────
 
+    @Operation(summary = "Add point (testing guide)", operationId = "addPointTestingGuide")
     @PostMapping("/{guideId}/points")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     @ResponseStatus(HttpStatus.CREATED)
     public TestingGuidePointDto addPoint(@PathVariable Long guideId,
-                                         @RequestBody TestingGuideService.PointRequest req) {
+                                         @Valid @RequestBody TestingGuideService.PointRequest req) {
         return service.addPoint(guideId, req);
     }
 
+    @Operation(summary = "Update point (testing guide)", operationId = "updatePointTestingGuide")
     @PutMapping("/{guideId}/points/{pointId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public TestingGuidePointDto updatePoint(@PathVariable Long guideId,
                                             @PathVariable Long pointId,
-                                            @RequestBody TestingGuideService.PointRequest req) {
+                                            @Valid @RequestBody TestingGuideService.PointRequest req) {
         return service.updatePoint(guideId, pointId, req);
     }
 
+    @Operation(summary = "Delete point (testing guide)", operationId = "deletePointTestingGuide")
     @DeleteMapping("/{guideId}/points/{pointId}")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     @ResponseStatus(HttpStatus.NO_CONTENT)
@@ -131,10 +146,11 @@ public class TestingGuideController {
         service.deletePoint(guideId, pointId);
     }
 
+    @Operation(summary = "Reorder (testing guide)", operationId = "reorderTestingGuide")
     @PostMapping("/{guideId}/points/reorder")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<TestingGuidePointDto> reorder(@PathVariable Long guideId,
-                                              @RequestBody ReorderRequest req) {
+                                              @Valid @RequestBody ReorderRequest req) {
         return service.reorder(guideId, req.orderedIds());
     }
 

@@ -1,5 +1,8 @@
 package com.martecyber.ares.editorimages;
 
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+import com.martecyber.ares.common.web.QueryRef;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -12,6 +15,7 @@ import java.io.IOException;
 import java.util.Map;
 import java.util.UUID;
 
+@Tag(name = "Files")
 @RestController
 @RequestMapping("/api/v1/editor-images")
 public class EditorImageController {
@@ -20,13 +24,14 @@ public class EditorImageController {
 
     public EditorImageController(EditorImageService svc) { this.svc = svc; }
 
+    @Operation(summary = "Upload (editor image)", operationId = "uploadEditorImage")
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.CREATED)
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
-    public Map<String, Object> upload(
+    public EditorImageResponse upload(
         @RequestPart("file") MultipartFile file,
-        @RequestParam(required = false) Long organizationId,
-        @RequestParam(required = false) Long projectId
+        @QueryRef(QueryRef.Kind.ORGANIZATION) Long organizationId,
+        @QueryRef(QueryRef.Kind.PROJECT) Long projectId
     ) throws IOException {
         var result = svc.upload(file, organizationId, projectId);
         // Absolute URL (respecting X-Forwarded-* — see application.yml's
@@ -40,12 +45,13 @@ public class EditorImageController {
             .path("/api/v1/editor-images/{token}")
             .buildAndExpand(result.token())
             .toUriString();
-        return Map.of("id", result.id(), "url", url);
+        return new EditorImageResponse(result.id(), url);
     }
 
     /** Requires authentication (any logged-in user — {@link EditorImageService#get} enforces the
      *  image's own org/project/platform-staff scope). Identified by an unguessable token, not the
      *  sequential id — see V206's migration comment for the full history of why this changed. */
+    @Operation(summary = "Get editor image", operationId = "getEditorImage")
     @GetMapping("/{token}")
     @PreAuthorize("isAuthenticated()")
     public ResponseEntity<byte[]> get(@PathVariable UUID token) {

@@ -200,21 +200,14 @@ public class ImportService {
             changeRepo.existsByScanImportIdAndRevertedAtIsNull(s.getId()));
     }
 
-    public List<Map<String, Object>> listAvailableTools() {
+    public List<ImportToolResponse> listAvailableTools() {
         return parsers.stream().map(p -> {
-            Map<String, Object> m = new LinkedHashMap<>();
-            m.put("toolId", p.getToolId());
-            m.put("formatId", p.getFormatId());
-            m.put("displayName", p.getDisplayName());
-            m.put("extensions", p.getSupportedExtensions());
             // Same "toolId doubles as pluginId" join IntegrationController#types uses for its
             // own icon/iconLight — lets a plugin-provided parser's icon show up in the tool
             // picker/history table with no new plugin metadata field needed.
-            pluginRepo.findByPluginId(p.getToolId()).ifPresent(plugin -> {
-                m.put("icon", plugin.getIcon());
-                m.put("iconLight", plugin.getIconLight());
-            });
-            return m;
+            var plugin = pluginRepo.findByPluginId(p.getToolId());
+            return new ImportToolResponse(p.getToolId(), p.getFormatId(), p.getDisplayName(), p.getSupportedExtensions(),
+                plugin.map(x -> x.getIcon()).orElse(null), plugin.map(x -> x.getIconLight()).orElse(null));
         }).toList();
     }
 

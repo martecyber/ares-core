@@ -26,7 +26,7 @@ public class ApiTokenService {
         return repo.findByUserId(userId).stream().map(ApiTokenDto::from).toList();
     }
 
-    public Map<String, Object> create(Long userId, CreateApiTokenRequest req) {
+    public CreatedApiToken create(Long userId, CreateApiTokenRequest req) {
         byte[] raw = new byte[32];
         random.nextBytes(raw);
         String plainToken = "ares_" + Base64.getUrlEncoder().withoutPadding().encodeToString(raw);
@@ -41,7 +41,7 @@ public class ApiTokenService {
         t.setCreatedAt(OffsetDateTime.now());
 
         UserApiToken saved = repo.save(t);
-        return Map.of("token", plainToken, "metadata", ApiTokenDto.from(saved));
+        return new CreatedApiToken(plainToken, ApiTokenDto.from(saved));
     }
 
     public void delete(Long userId, Long tokenId) {
