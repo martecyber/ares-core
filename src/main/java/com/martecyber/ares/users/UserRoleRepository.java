@@ -22,4 +22,7 @@ public interface UserRoleRepository extends JpaRepository<UserRole, UserRoleId> 
 
     @Query("SELECT DISTINCT ur.organizationId FROM UserRole ur WHERE ur.userId = :userId")
     List<Long> findDistinctOrganizationIdsByUserId(@Param("userId") Long userId);
+
+    @Query("SELECT COUNT(ur) FROM UserRole ur JOIN ur.role r, User u WHERE u.id = ur.userId AND u.status = 'active' AND r.code = :code")
+    long countActiveByRoleCode(@Param("code") String code);
 }

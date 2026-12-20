@@ -9,13 +9,13 @@ Everything lives under `/api/v1`. Breaking changes are made in place: the only c
 | Audience | Endpoints | In the published spec | May break |
 |---|---|---|---|
 | Public | Anything a user can do with their API key, including `/admin/**` (subject to permissions) and inbound webhooks | Yes | Yes |
-| Internal | `/auth/login`, `/auth/refresh`, `/auth/logout`, `/cli/**`, `/users/me/cli-device-auth/**` | No | Yes, together with UI and CLI |
+| Internal | `/auth/login`, `/auth/refresh`, `/auth/logout`, `/setup/**`, `/cli/**`, `/users/me/cli-device-auth/**` | No | Yes, together with UI and CLI |
 | Agent | `/agent/**` (runtime and distribution) | No | **No**: deployed agents depend on it |
 
 ## 2. Paths
 
 - Plural, kebab-case nouns: `/finding-templates`.
-- Allowed non-plural namespaces: `admin`, `agent`, `aql`, `audit`, `auth`, `bug-hunting`, `caido-api`, `cli`, `kb`, `license`, `maintenance`, `ping`.
+- Allowed non-plural namespaces: `admin`, `agent`, `aql`, `audit`, `auth`, `bug-hunting`, `caido-api`, `cli`, `kb`, `license`, `maintenance`, `ping`, `setup`.
 - **UI and API mirror each other**: a UI route is the API path without `/api/v1` (`/organizations/...`, plural in both).
 - Path variables are named after their resource and how it is identified: `{orgSlug}`, `{projectRef}`, `{findingRef}`, `{detectionId}`. No bare `{id}`.
 - Owned resources are nested under their owner, as deep as the ownership goes. Each resource has exactly one canonical item path.

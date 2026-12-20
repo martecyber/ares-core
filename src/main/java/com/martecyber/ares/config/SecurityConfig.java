@@ -49,6 +49,9 @@ public class SecurityConfig {
                 .requestMatchers("/api/v1/license", "/api/v1/license/text").permitAll()
                 .requestMatchers("/api/v1/auth/login", "/api/v1/auth/refresh", "/api/v1/auth/logout").permitAll()
                 .requestMatchers("/api/v1/cli/**").permitAll()
+                // Public: first-run setup. Writes are gated by the bootstrap token from the log
+                // and refused once an administrator exists (see SetupService).
+                .requestMatchers("/api/v1/setup/**").permitAll()
                 // Public: agent installer distribution (parallel to /api/v1/cli/**)
                 .requestMatchers("/api/v1/agent/dist/**").permitAll()
                 // Public: one-time agent enrollment (exchanges enrollment_code for a long-lived token)
