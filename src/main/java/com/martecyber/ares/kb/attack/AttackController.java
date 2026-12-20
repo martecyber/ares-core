@@ -102,7 +102,7 @@ public class AttackController {
         @RequestParam(defaultValue = "enterprise-attack") String matrix
     ) {
         return service.subtechniquesOf(id, matrix).stream()
-            .map(t -> new AttackService.NameDto(t.getAttackId(), t.getName()))
+            .map(t -> new AttackService.NameDto(t.getAttackId(), t.getName(), t.getMatrix()))
             .toList();
     }
 

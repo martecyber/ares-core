@@ -30,7 +30,8 @@ class FindingPresentationServiceTest {
         affectionRepo = mock(AffectionRepository.class);
         referenceEntryRepo = mock(ReferenceEntryRepository.class);
         referenceCatalogRepo = mock(ReferenceCatalogRepository.class);
-        service = new FindingPresentationService(affectionRepo, referenceEntryRepo, referenceCatalogRepo);
+        service = new FindingPresentationService(affectionRepo, referenceEntryRepo, referenceCatalogRepo,
+            new com.martecyber.ares.kb.attack.AttackReferences(mock(com.martecyber.ares.kb.attack.AttackTechniqueRepository.class)));
     }
 
     @Test

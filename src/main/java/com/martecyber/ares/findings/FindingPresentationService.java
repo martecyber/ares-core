@@ -55,10 +55,13 @@ public class FindingPresentationService {
     private final AffectionRepository affectionRepo;
     private final ReferenceEntryRepository referenceEntryRepo;
     private final ReferenceCatalogRepository referenceCatalogRepo;
+    private final com.martecyber.ares.kb.attack.AttackReferences attackReferences;
 
     public FindingPresentationService(AffectionRepository affectionRepo,
                                        ReferenceEntryRepository referenceEntryRepo,
-                                       ReferenceCatalogRepository referenceCatalogRepo) {
+                                       ReferenceCatalogRepository referenceCatalogRepo,
+                                       com.martecyber.ares.kb.attack.AttackReferences attackReferences) {
+        this.attackReferences = attackReferences;
         this.affectionRepo = affectionRepo;
         this.referenceEntryRepo = referenceEntryRepo;
         this.referenceCatalogRepo = referenceCatalogRepo;
@@ -188,6 +191,11 @@ public class FindingPresentationService {
             if (namespace != null) grouped.computeIfAbsent(namespace, k -> new ArrayList<>()).add(rm);
         }
         grouped.put("all", all);
+        // ATT&CK per matrix: attackTechniqueEnterprise / attackTechniqueMobile / attackTechniqueIcs.
+        attackReferences.annotate(all);
+        attackReferences.splitByMatrix(all).forEach((matrixKey, list) -> {
+            if (!list.isEmpty()) grouped.put("attackTechnique" + matrixKey, list);
+        });
         return grouped;
     }
 }

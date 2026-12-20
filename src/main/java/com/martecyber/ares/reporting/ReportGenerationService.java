@@ -95,6 +95,7 @@ public class ReportGenerationService {
     private static final String CONTENT_TYPE_DOCX =
         "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 
+    private final com.martecyber.ares.kb.attack.AttackReferences attackReferences;
     private final ReportRepository reportRepo;
     private final ReportFindingRepository reportFindingRepo;
     private final ReportFieldRepository reportFieldRepo;
@@ -153,8 +154,10 @@ public class ReportGenerationService {
         DetectionRepository detectionRepo,
         DetectionIterationStatRepository detectionStatRepo,
         StorageService storage,
-        com.martecyber.ares.editorimages.EditorImageService editorImageService
+        com.martecyber.ares.editorimages.EditorImageService editorImageService,
+        com.martecyber.ares.kb.attack.AttackReferences attackReferences
     ) {
+        this.attackReferences = attackReferences;
         this.reportRepo = reportRepo;
         this.reportFindingRepo = reportFindingRepo;
         this.reportFieldRepo = reportFieldRepo;
@@ -499,6 +502,10 @@ public class ReportGenerationService {
                         fm.put(key, list);
                     }
                 });
+            // ATT&CK references also split per matrix: referencesAttackEnterprise / Mobile / Ics.
+            attackReferences.annotate(refsList);
+            attackReferences.splitByMatrix(refsList).forEach((matrixKey, list) -> fm.put("referencesAttack" + matrixKey, list));
+            fm.put("referencesAttack", refsList.stream().filter(r -> "ATT&CK".equals(r.get("catalog"))).toList());
 
             // Affections — sorted ASC for sequential code assignment
             List<Affection> affections = affectionRepo.findByFindingIdWithAssets(f.getId())
@@ -1045,6 +1052,24 @@ public class ReportGenerationService {
                     fm.put(key + "_list", b.create());
                 }
             });
+
+        // ATT&CK split per matrix (referencesAttackEnterprise/Mobile/Ics, each with Empty and _list):
+        // some findings map to Enterprise, others to Mobile or ICS, and reports can list only one.
+        attackReferences.annotate(refsList);
+        List<Map<String, Object>> allAttack = refsList.stream().filter(r -> "ATT&CK".equals(r.get("catalog"))).toList();
+        fm.put("referencesAttack", allAttack);
+        fm.put("referencesAttackEmpty", allAttack.isEmpty());
+        Numberings.NumberingBuilder allAttackList = Numberings.ofBullet();
+        allAttack.forEach(r -> allAttackList.addItem(r.get("title") + " — " + r.get("description")));
+        fm.put("referencesAttack_list", allAttackList.create());
+        attackReferences.splitByMatrix(refsList).forEach((matrixKey, list) -> {
+            String key = "referencesAttack" + matrixKey;
+            fm.put(key, list);
+            fm.put(key + "Empty", list.isEmpty());
+            Numberings.NumberingBuilder b = Numberings.ofBullet();
+            list.forEach(r -> b.addItem(r.get("title") + " — " + r.get("description")));
+            fm.put(key + "_list", b.create());
+        });
 
         // affections + affectedAssets (deduplicated) — sorted ASC by creation
         List<Affection> affections = affectionRepo.findByFindingIdWithAssets(f.getId())

@@ -109,11 +109,20 @@ public class AttackService {
 
     public List<NameDto> resolveTechniqueNames(List<String> ids) {
         return techniqueRepo.findAllByAttackIdIn(ids).stream()
-            .map(t -> new NameDto(t.getAttackId(), t.getName()))
+            .map(t -> new NameDto(t.getAttackId(), t.getName(), t.getMatrix()))
             .toList();
     }
 
-    public record NameDto(String id, String name) {}
+    /** Technique id → matrix ({@code enterprise-attack}/{@code mobile-attack}/{@code ics-attack}).
+     *  Ids are unique across matrices, so one entry per id; unknown ids are absent. */
+    public Map<String, String> matrixByAttackId(java.util.Collection<String> ids) {
+        Map<String, String> out = new java.util.HashMap<>();
+        if (ids == null || ids.isEmpty()) return out;
+        techniqueRepo.findAllByAttackIdIn(ids).forEach(t -> out.putIfAbsent(t.getAttackId(), t.getMatrix()));
+        return out;
+    }
+
+    public record NameDto(String id, String name, String matrix) {}
 
     /** Every mitigation the (previously write-only) {@code attack_technique_mitigation} bridge
      *  table links to this technique — built from STIX "mitigates" relationships at sync time,
