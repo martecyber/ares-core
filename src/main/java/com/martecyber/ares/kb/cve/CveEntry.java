@@ -28,7 +28,9 @@ import java.util.List;
 @Table(name = "cve", schema = "ares")
 public class CveEntry {
 
-    private static final ObjectMapper MAPPER = new ObjectMapper();
+    // findAndRegisterModules: without the java.time module SsvcAssessment.timestamp can't be
+    // serialized, and toJson's fallback silently stored "[]" instead of the assessment.
+    private static final ObjectMapper MAPPER = new ObjectMapper().findAndRegisterModules();
 
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)

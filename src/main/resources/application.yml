@@ -30,6 +30,10 @@ spring:
         jdbc.time_zone: UTC
         default_schema: ares
         format_sql: false
+        # Send UPDATEs (and inserts of non-IDENTITY ids) in JDBC batches.
+        jdbc.batch_size: 50
+        order_inserts: true
+        order_updates: true
 
   flyway:
     enabled: true

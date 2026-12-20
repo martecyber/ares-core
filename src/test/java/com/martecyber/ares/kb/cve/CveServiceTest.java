@@ -47,7 +47,8 @@ class CveServiceTest {
         CveAqlRegistry aqlRegistry = mock(CveAqlRegistry.class);
         workflowEventDispatcher = mock(WorkflowEventDispatcher.class);
         service = new CveService(repo, stateRepo, jobService, objectMapper, exploitRepo,
-            materializationService, aqlRegistry, workflowEventDispatcher);
+            materializationService, aqlRegistry, workflowEventDispatcher,
+            mock(org.springframework.transaction.PlatformTransactionManager.class));
     }
 
     private CveEntry entryWithKev(String cveId, boolean kevListed, LocalDate kevDateAdded) {

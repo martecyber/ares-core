@@ -15,6 +15,8 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.martecyber.ares.jobs.JobCancelledException;
 
@@ -25,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.time.LocalDate;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
@@ -64,12 +67,15 @@ public class CveService {
     private final com.martecyber.ares.aql.materialize.KbMaterializationService materializationService;
     private final CveAqlRegistry aqlRegistry;
     private final WorkflowEventDispatcher workflowEventDispatcher;
+    private final TransactionTemplate transaction;
 
     public CveService(CveRepository repo, CveSyncStateRepository stateRepo,
                       JobService jobService, ObjectMapper objectMapper,
                       com.martecyber.ares.kb.exploits.ExploitRepository exploitRepo,
                       com.martecyber.ares.aql.materialize.KbMaterializationService materializationService,
-                      CveAqlRegistry aqlRegistry, WorkflowEventDispatcher workflowEventDispatcher) {
+                      CveAqlRegistry aqlRegistry, WorkflowEventDispatcher workflowEventDispatcher,
+                      PlatformTransactionManager transactionManager) {
+        this.transaction = new TransactionTemplate(transactionManager);
         this.repo = repo;
         this.stateRepo = stateRepo;
         this.jobService = jobService;
@@ -313,9 +319,9 @@ public class CveService {
 
     public SyncStats stats() {
         long total = repo.count();
-        Optional<CveEntry> latest = repo.findTopByOrderBySyncedAtDesc();
-        Instant lastSync = latest.map(CveEntry::getSyncedAt).orElse(null);
-        String lastCommit = stateRepo.findById("singleton").map(CveSyncState::getLastCommit).orElse(null);
+        Optional<CveSyncState> state = stateRepo.findById("singleton");
+        Instant lastSync = state.map(CveSyncState::getLastSyncedAt).orElse(null);
+        String lastCommit = state.map(CveSyncState::getLastCommit).orElse(null);
         return new SyncStats(total,
             repo.countBySeverityIgnoreCase("CRITICAL"),
             repo.countBySeverityIgnoreCase("HIGH"),
@@ -350,7 +356,10 @@ public class CveService {
                 log.info("CVE sync job={}: cloning {} -> {}", jobId, repoUrl, repoPath);
                 setStatus(jobId, null, 2);
                 Files.createDirectories(repoPath.getParent());
-                git(null, "clone", "--branch", "main", "--single-branch", "--", repoUrl, repoPath.toString());
+                // Shallow: only the files are needed. Later fetches bring the commits made since,
+                // which is all deltaScan's diff against the last synced commit uses.
+                git(null, "clone", "--depth", "1", "--branch", "main", "--single-branch", "--",
+                    repoUrl, repoPath.toString());
             } else {
                 if (!forceFullScan) {
                     oldCommit = stateRepo.findById("singleton")
@@ -370,7 +379,7 @@ public class CveService {
             Instant now = Instant.now();
             long processed;
 
-            if (forceFullScan || initialClone || oldCommit == null) {
+            if (forceFullScan || initialClone || oldCommit == null || !hasCommit(repoPath, oldCommit)) {
                 processed = fullScan(repoPath, jobId, now);
             } else if (oldCommit.equals(newCommit)) {
                 log.info("CVE sync job={}: already up to date", jobId);
@@ -395,6 +404,17 @@ public class CveService {
             log.error("CVE sync failed job={}", jobId, ex);
             try { jobService.update(jobId, new UpdateJobRequest("failed", null, null, ex.getMessage())); }
             catch (Exception ignored) {}
+        }
+    }
+
+    /** False when the last synced commit isn't in the clone (e.g. it was re-cloned shallow by
+     *  hand), in which case there is nothing to diff against. */
+    private boolean hasCommit(Path repoPath, String commit) throws IOException, InterruptedException {
+        try {
+            git(repoPath, "cat-file", "-e", commit + "^{commit}");
+            return true;
+        } catch (RuntimeException e) {
+            return false;
         }
     }
 
@@ -499,13 +519,23 @@ public class CveService {
      */
     private long flushBatch(List<CveEntry> batch) {
         if (batch.isEmpty()) return 0;
+        List<CveEntry> created = new ArrayList<>();
+        List<CveEntry> updated = new ArrayList<>();
+        // One transaction, so the rows read below stay managed: saving them again costs no extra
+        // SELECT per row, and their UPDATEs go out in JDBC batches.
+        transaction.executeWithoutResult(tx -> upsert(batch, created, updated));
+
+        for (CveEntry e : created) workflowEventDispatcher.onCveCreated(e);
+        for (CveEntry e : updated) workflowEventDispatcher.onCveUpdated(e);
+        return batch.size();
+    }
+
+    private void upsert(List<CveEntry> batch, List<CveEntry> created, List<CveEntry> updated) {
         List<String> cveIds = batch.stream().map(CveEntry::getCveId).toList();
         Map<String, CveEntry> existingByCveId = repo.findAllByCveIdIn(cveIds).stream()
             .collect(Collectors.toMap(CveEntry::getCveId, e -> e, (a, b) -> a));
 
         List<CveEntry> toSave = new ArrayList<>(batch.size());
-        List<CveEntry> created = new ArrayList<>();
-        List<CveEntry> updated = new ArrayList<>();
 
         for (CveEntry fresh : batch) {
             CveEntry existing = existingByCveId.get(fresh.getCveId());
@@ -514,6 +544,7 @@ public class CveService {
                 created.add(fresh);
                 continue;
             }
+            if (sameContent(existing, fresh)) continue;
             Instant previousLastModified = existing.getLastModifiedAt();
             copyParsedFieldsOnto(existing, fresh);
             toSave.add(existing);
@@ -522,10 +553,25 @@ public class CveService {
             }
         }
         repo.saveAll(toSave);
+    }
 
-        for (CveEntry e : created) workflowEventDispatcher.onCveCreated(e);
-        for (CveEntry e : updated) workflowEventDispatcher.onCveUpdated(e);
-        return batch.size();
+    /** Whether rewriting {@code existing} with {@code fresh} would change anything but
+     *  synced_at. Compares every parsed field, not just dateUpdated, so that a full resync still
+     *  applies parser changes to CVEs whose source file didn't change. */
+    private boolean sameContent(CveEntry a, CveEntry b) {
+        return Objects.equals(a.getLastModifiedAt(), b.getLastModifiedAt())
+            && Objects.equals(a.getPublishedAt(), b.getPublishedAt())
+            && Objects.equals(a.getState(), b.getState())
+            && Objects.equals(a.getDescription(), b.getDescription())
+            && Objects.equals(a.getCvssScore(), b.getCvssScore())
+            && Objects.equals(a.getCvssVector(), b.getCvssVector())
+            && Objects.equals(a.getCvssVersion(), b.getCvssVersion())
+            && Objects.equals(a.getSeverity(), b.getSeverity())
+            && a.getCwes().equals(b.getCwes())
+            && a.getAffectedProducts().equals(b.getAffectedProducts())
+            && a.getReferences().equals(b.getReferences())
+            && a.getCvssScores().equals(b.getCvssScores())
+            && Objects.equals(a.getSsvc(), b.getSsvc());
     }
 
     /** Copies every field {@link #parseFile} actually populates from a freshly-parsed entry onto
@@ -771,7 +817,7 @@ public class CveService {
             String text = node.asText().trim();
             if (!text.contains("T")) text = text.replace(" ", "T");
             if (!text.endsWith("Z") && !text.contains("+")) text = text + "Z";
-            return Instant.parse(text);
+            return Instant.parse(text).truncatedTo(ChronoUnit.MICROS);
         } catch (Exception e) {
             return null;
         }

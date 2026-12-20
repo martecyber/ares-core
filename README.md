@@ -72,6 +72,7 @@ Key env vars (prod):
 | Var | Purpose |
 |---|---|
 | `ARES_JWT_SECRET` | JWT signing secret (≥ 32 bytes) |
+| `ARES_INTEGRATION_CREDENTIAL_KEY` | Base64 32-byte key encrypting stored integration credentials |
 | `ARES_PG_URL` / `ARES_PG_USER` / `ARES_PG_PASSWORD` | Postgres |
 | `ARES_REDIS_HOST` / `ARES_REDIS_PORT` / `ARES_REDIS_PASSWORD` | Redis |
 | `ARES_STORAGE_TYPE` | `local` (default) or `s3` |
