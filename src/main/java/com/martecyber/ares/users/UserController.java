@@ -88,9 +88,10 @@ public class UserController {
     public UserSummaryDto assignRole(
         @PathVariable("userId") Long id,
         @RequestParam Long roleId,
-        @QueryRef(value = QueryRef.Kind.ORGANIZATION, required = true) Long organizationId
+        @QueryRef(value = QueryRef.Kind.ORGANIZATION) Long organizationId
     ) {
-        return service.assignRole(id, roleId, organizationId);
+        // No organization code = platform-wide role (stored as organization 0).
+        return service.assignRole(id, roleId, organizationId == null ? 0L : organizationId);
     }
 
     @Operation(summary = "Remove role (user)", operationId = "removeRoleUser")
@@ -99,9 +100,9 @@ public class UserController {
     public ResponseEntity<Void> removeRole(
         @PathVariable("userId") Long id,
         @PathVariable Long roleId,
-        @QueryRef(value = QueryRef.Kind.ORGANIZATION, required = true) Long organizationId
+        @QueryRef(value = QueryRef.Kind.ORGANIZATION) Long organizationId
     ) {
-        service.removeRole(id, roleId, organizationId);
+        service.removeRole(id, roleId, organizationId == null ? 0L : organizationId);
         return ResponseEntity.noContent().build();
     }
 
