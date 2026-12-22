@@ -36,23 +36,34 @@ class FindingDueDatesTest {
     @Test
     void countsTheSlaDaysFromCreation() {
         Finding f = finding("high");
-        dueDates.fill(f);
+        dueDates.refresh(f);
         assertThat(f.getDueDate()).isEqualTo(LocalDate.parse("2026-05-11"));
     }
 
     @Test
-    void keepsADateThatIsAlreadyThere() {
+    void keepsADateAPersonSet() {
         Finding f = finding("high");
         f.setDueDate(LocalDate.parse("2026-09-09"));
-        dueDates.fill(f);
+        f.setDueDateManual(true);
+        dueDates.refresh(f);
         assertThat(f.getDueDate()).isEqualTo(LocalDate.parse("2026-09-09"));
     }
 
     @Test
-    void leavesItEmptyWithoutAPriorityOrAnSla() {
+    void movesWithThePriority() {
+        Finding f = finding("high");
+        dueDates.refresh(f);
+        f.setSeverity("critical");
+        dueDates.refresh(f);
+        assertThat(f.getDueDate()).isEqualTo(LocalDate.parse("2026-05-08"));
+    }
+
+    @Test
+    void isEmptyWithoutAPriorityOrAnSla() {
         for (String severity : new String[] {null, "info"}) {
             Finding f = finding(severity);
-            dueDates.fill(f);
+            f.setDueDate(LocalDate.parse("2026-05-11"));
+            dueDates.refresh(f);
             assertThat(f.getDueDate()).isNull();
         }
     }

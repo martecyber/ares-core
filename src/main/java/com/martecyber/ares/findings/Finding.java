@@ -99,6 +99,10 @@ public class Finding {
     @Column(name = "due_date")
     private LocalDate dueDate;
 
+    /** True once a person sets the due date; until then it follows the SLA for the priority. */
+    @Column(name = "due_date_manual", nullable = false)
+    private boolean dueDateManual;
+
     /**
      * Iteration label stamped at publish time for MONITOR projects
      * (e.g. "26-W02", "26-07", "27-Q2"). Null for non-MONITOR findings.
@@ -166,6 +170,8 @@ public class Finding {
 
     public LocalDate getDueDate() { return dueDate; }
     public void setDueDate(LocalDate dueDate) { this.dueDate = dueDate; }
+    public boolean isDueDateManual() { return dueDateManual; }
+    public void setDueDateManual(boolean dueDateManual) { this.dueDateManual = dueDateManual; }
 
     public OffsetDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(OffsetDateTime createdAt) { this.createdAt = createdAt; }

@@ -5,12 +5,12 @@ import com.martecyber.ares.organizations.OrganizationService;
 import com.martecyber.ares.projects.ProjectRepository;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDate;
 import java.time.OffsetDateTime;
 
 /**
- * Fills a finding's due date from its organization's SLA: creation date plus the days for its priority. A date that
- * is already there, set by a person or filled earlier, is never changed. A finding with no priority yet, or one whose
- * priority has no SLA, gets none.
+ * Sets a finding's due date from its organization's SLA: creation date plus the days for its priority. A date a
+ * person set is never changed. A finding with no priority yet, or one whose priority has no SLA, gets none.
  */
 @Component
 public class FindingDueDates {
@@ -23,15 +23,22 @@ public class FindingDueDates {
         this.organizations = organizations;
     }
 
-    public void fill(Finding finding) {
-        if (finding.getDueDate() != null || finding.getSeverity() == null) return;
-        projects.findById(finding.getProjectId())
+    /** Call when the finding is created, its priority changes or an override is cleared. */
+    public void refresh(Finding finding) {
+        if (finding.isDueDateManual()) return;
+        finding.setDueDate(slaDate(finding));
+    }
+
+    private LocalDate slaDate(Finding finding) {
+        if (finding.getSeverity() == null) return null;
+        return projects.findById(finding.getProjectId())
             .flatMap(p -> organizations.findById(p.getOrganizationId()))
-            .ifPresent(org -> {
+            .map(org -> {
                 int days = OrganizationService.parseSla(org.getSettings()).forSeverity(finding.getSeverity());
-                if (days <= 0) return;
+                if (days <= 0) return null;
                 OffsetDateTime created = finding.getCreatedAt() != null ? finding.getCreatedAt() : OffsetDateTime.now();
-                finding.setDueDate(created.toLocalDate().plusDays(days));
-            });
+                return created.toLocalDate().plusDays(days);
+            })
+            .orElse(null);
     }
 }

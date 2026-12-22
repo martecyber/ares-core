@@ -959,7 +959,7 @@ public class DetectionService {
         OffsetDateTime now = OffsetDateTime.now();
         f.setCreatedAt(now);
         f.setUpdatedAt(now);
-        dueDates.fill(f);
+        dueDates.refresh(f);
         findingRepo.save(f);
 
         findingStatusHistoryRepo.save(new FindingStatusHistory(f.getId(), openStatus.getId(), now));

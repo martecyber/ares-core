@@ -603,9 +603,13 @@ public class FindingService {
         // removeScore). req.severity() is intentionally ignored here.
         // clearing an override goes back to the SLA date
         if (Boolean.TRUE.equals(req.clearDueDate())) {
-            f.setDueDate(null);
-            dueDates.fill(f);
-        } else if (req.dueDate() != null) f.setDueDate(req.dueDate());
+            f.setDueDateManual(false);
+            dueDates.refresh(f);
+        } else if (req.dueDate() != null && !req.dueDate().equals(f.getDueDate())) {
+            // saving the date already shown is not an override
+            f.setDueDate(req.dueDate());
+            f.setDueDateManual(true);
+        }
 
         if (req.statusId() != null && !req.statusId().equals(f.getStatusId())) {
             FindingStatus newStatus = statusRepo.findById(req.statusId())
@@ -944,9 +948,10 @@ public class FindingService {
             .findFirst()
             .map(s -> com.martecyber.ares.common.PriorityThresholds.fromScore(s.getScore()))
             .orElse(null);
+        boolean changed = !java.util.Objects.equals(f.getPriority(), priority);
         f.setPriority(priority);
         f.setSeverity(priority == null ? null : com.martecyber.ares.common.PriorityThresholds.severityForPriority(priority));
-        dueDates.fill(f);
+        if (changed) dueDates.refresh(f);
     }
 
     @Transactional
