@@ -1,5 +1,6 @@
 package com.martecyber.ares.jobs;
 
+import com.martecyber.ares.common.ConflictException;
 import com.martecyber.ares.common.NotFoundException;
 import com.martecyber.ares.jobs.dto.CreateJobRequest;
 import com.martecyber.ares.jobs.dto.JobDto;
@@ -9,19 +10,40 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Sort;
 import org.springframework.data.jpa.domain.Specification;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 
 import java.time.OffsetDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @Service
 public class JobService {
 
+    private static final Logger log = LoggerFactory.getLogger(JobService.class);
+
     private final JobRepository repo;
 
     public JobService(JobRepository repo) { this.repo = repo; }
+
+    /** Runs long jobs off the request thread. Its own pool, so a slow sync never takes a web
+     *  thread (or a Spring {@code @Async} worker) with it. */
+    private static final ExecutorService BACKGROUND = Executors.newFixedThreadPool(4, new java.util.concurrent.ThreadFactory() {
+        private final AtomicInteger n = new AtomicInteger();
+        @Override public Thread newThread(Runnable r) {
+            Thread t = new Thread(r, "job-" + n.incrementAndGet());
+            t.setDaemon(true);
+            return t;
+        }
+    });
+
+    private final Object exclusiveLock = new Object();
 
     private static final Set<String> SORT_FIELDS = Set.of("id", "type", "status", "createdAt", "startedAt", "completedAt");
 
@@ -75,6 +97,43 @@ public class JobService {
         j.setCreatedAt(now);
         j.setUpdatedAt(now);
         return JobDto.from(repo.save(j));
+    }
+
+    /**
+     * Creates the job unless one of {@code exclusiveWith} is still pending or running, in which
+     * case nothing is created and a 409 explains which one is in the way. The check and the
+     * insert happen under one lock, so two simultaneous requests cannot both get through.
+     * (One application instance is assumed.)
+     */
+    public JobDto createExclusive(CreateJobRequest req, Collection<String> exclusiveWith) {
+        synchronized (exclusiveLock) {
+            var running = repo.findFirstByTypeInAndStatusInOrderByIdDesc(exclusiveWith, List.of("pending", "running"));
+            if (running.isPresent()) {
+                Job j = running.get();
+                throw new ConflictException("This is already in progress (job #" + j.getId() + ", " + j.getStatus()
+                    + ", " + (j.getProgress() == null ? 0 : j.getProgress()) + "%). Wait for it to finish.");
+            }
+            return create(req);
+        }
+    }
+
+    /** Runs {@code work} on a background thread. Whatever it throws ends the job as failed; the
+     *  work itself is expected to report its own progress and normal outcome. */
+    public void runAsync(Long jobId, Runnable work) {
+        BACKGROUND.execute(() -> {
+            try {
+                work.run();
+            } catch (Throwable t) {
+                log.error("Job {} failed", jobId, t);
+                try { update(jobId, new UpdateJobRequest("failed", null, null, String.valueOf(t.getMessage()))); }
+                catch (Exception ignored) { }
+            }
+        });
+    }
+
+    /** The newest job whose type is one of {@code types}, if any. */
+    public java.util.Optional<JobDto> latestOfTypes(Collection<String> types) {
+        return repo.findFirstByTypeInOrderByIdDesc(types).map(JobDto::from);
     }
 
     @Transactional

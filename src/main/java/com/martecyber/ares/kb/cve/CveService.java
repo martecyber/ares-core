@@ -13,7 +13,6 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -331,19 +330,17 @@ public class CveService {
 
     // ── Sync ──────────────────────────────────────────────────────────────
 
-    public Long triggerSync() {
-        var job = jobService.create(new CreateJobRequest("kb_sync_cve", null, null, null));
-        syncAsync(job.id(), false);
+    public Long triggerSync() { return start("kb_sync_cve", false); }
+
+    public Long triggerFullSync() { return start("kb_sync_cve_full", true); }
+
+    /** Update and full download share one git clone, so only one of them may run at a time. */
+    private Long start(String jobType, boolean forceFullScan) {
+        var job = jobService.createExclusive(new CreateJobRequest(jobType, null, null, null), com.martecyber.ares.kb.KbSyncGroups.typesOf(jobType));
+        jobService.runAsync(job.id(), () -> syncAsync(job.id(), forceFullScan));
         return job.id();
     }
 
-    public Long triggerFullSync() {
-        var job = jobService.create(new CreateJobRequest("kb_sync_cve_full", null, null, null));
-        syncAsync(job.id(), true);
-        return job.id();
-    }
-
-    @Async
     public void syncAsync(Long jobId, boolean forceFullScan) {
         setStatus(jobId, "running", 0);
         try {

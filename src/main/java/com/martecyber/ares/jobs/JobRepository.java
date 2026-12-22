@@ -15,6 +15,10 @@ public interface JobRepository extends JpaRepository<Job, Long>, JpaSpecificatio
 
     long countByStatusIn(Collection<String> statuses);
 
+    java.util.Optional<Job> findFirstByTypeInAndStatusInOrderByIdDesc(Collection<String> types, Collection<String> statuses);
+
+    java.util.Optional<Job> findFirstByTypeInOrderByIdDesc(Collection<String> types);
+
     boolean existsByIdAndStatus(Long id, String status);
 
     boolean existsByProjectIdAndTypeAndStatusIn(Long projectId, String type, Collection<String> statuses);

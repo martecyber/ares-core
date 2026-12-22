@@ -125,7 +125,7 @@ public class VulnCheckKevService {
     public Long triggerFullSync() { return trigger("kb_sync_vulncheck_kev_full", true); }
 
     private Long trigger(String jobType, boolean wipeFirst) {
-        var job = jobService.create(new CreateJobRequest(jobType, null, null, null));
+        var job = jobService.createExclusive(new CreateJobRequest(jobType, null, null, null), com.martecyber.ares.kb.KbSyncGroups.typesOf(jobType));
         Optional<String> apiKey = getApiKey();
         if (apiKey.isEmpty()) {
             jobService.update(job.id(), new UpdateJobRequest("failed", null, null,

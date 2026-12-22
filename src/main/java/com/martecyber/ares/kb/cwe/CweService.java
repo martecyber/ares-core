@@ -10,7 +10,6 @@ import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
-import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
 
 import java.io.InputStream;
@@ -123,12 +122,11 @@ public class CweService {
     // ── Sync ──────────────────────────────────────────────────────────────
 
     public Long triggerSync() {
-        var job = jobService.create(new CreateJobRequest("kb_sync_cwe", null, null, null));
-        syncAsync(job.id());
+        var job = jobService.createExclusive(new CreateJobRequest("kb_sync_cwe", null, null, null), com.martecyber.ares.kb.KbSyncGroups.typesOf("kb_sync_cwe"));
+        jobService.runAsync(job.id(), () -> syncAsync(job.id()));
         return job.id();
     }
 
-    @Async
     public void syncAsync(Long jobId) {
         setStatus(jobId, "running", 0);
         try {

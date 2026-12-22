@@ -16,6 +16,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 
 /**
  * End-to-end CVE sync (clone, full scan, delta) against a local synthetic cvelistV5-like repo and
@@ -95,6 +96,23 @@ class CveSyncIT {
         jdbc.update("update ares.cve set description = 'stale' where cve_id = 'CVE-2024-100000'");
         run("full resync, one stale row", true);
         assertEquals(0, count("select count(*) from ares.cve where description = 'stale'"));
+
+        // One sync at a time: update and full download share the clone, so neither may start
+        // while the other runs, and the request must return without waiting for the sync.
+        Long first = service.triggerFullSync();
+        assertThrows(com.martecyber.ares.common.ConflictException.class, service::triggerSync);
+        assertThrows(com.martecyber.ares.common.ConflictException.class, service::triggerFullSync);
+        assertEquals("completed", waitFor(first));
+        assertEquals("completed", waitFor(service.triggerSync()), "allowed again once it finished");
+    }
+
+    private String waitFor(Long jobId) throws InterruptedException {
+        String status;
+        do {
+            Thread.sleep(100);
+            status = jdbc.queryForObject("select status from ares.job where id = ?", String.class, jobId);
+        } while (!status.equals("completed") && !status.equals("failed"));
+        return status;
     }
 
     private long count(String sql) { return jdbc.queryForObject(sql, Long.class); }

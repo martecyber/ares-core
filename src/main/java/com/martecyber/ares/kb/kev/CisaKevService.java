@@ -73,14 +73,14 @@ public class CisaKevService {
 
     /** Update: upserts onto whatever's already stored. Disabled in the UI until a first sync exists. */
     public Long triggerSync() {
-        var job = jobService.create(new CreateJobRequest("kb_sync_kev", null, null, null));
+        var job = jobService.createExclusive(new CreateJobRequest("kb_sync_kev", null, null, null), com.martecyber.ares.kb.KbSyncGroups.typesOf("kb_sync_kev"));
         runner.syncAsync(job.id(), false);
         return job.id();
     }
 
     /** Full download: wipes the existing KEV catalog first, then re-fetches from scratch. */
     public Long triggerFullSync() {
-        var job = jobService.create(new CreateJobRequest("kb_sync_kev_full", null, null, null));
+        var job = jobService.createExclusive(new CreateJobRequest("kb_sync_kev_full", null, null, null), com.martecyber.ares.kb.KbSyncGroups.typesOf("kb_sync_kev_full"));
         runner.syncAsync(job.id(), true);
         return job.id();
     }
