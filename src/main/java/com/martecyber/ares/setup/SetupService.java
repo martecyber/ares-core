@@ -103,6 +103,11 @@ public class SetupService {
             out.add("ARES_INTEGRATION_CREDENTIAL_KEY is the built-in placeholder, so integration credentials "
                 + "are not really protected. Set your own (openssl rand -base64 32) before adding integrations.");
         }
+        String problem = com.martecyber.ares.integrations.CredentialEncryptionService.problemWith(credentialKey);
+        if (problem != null && credentialKey != null && !credentialKey.isBlank()) {
+            out.add("ARES_INTEGRATION_CREDENTIAL_KEY cannot be used: " + problem + ". Integration credentials and "
+                + "API keys cannot be saved until it is fixed.");
+        }
         return out;
     }
 

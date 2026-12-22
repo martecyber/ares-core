@@ -148,7 +148,19 @@ class SetupServiceTest {
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=");
         var req = mock(jakarta.servlet.http.HttpServletRequest.class);
         assertEquals(1, service.status(req).warnings().size());
-        org.springframework.test.util.ReflectionTestUtils.setField(service, "credentialKey", "a-real-key");
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "credentialKey",
+            "q83vEjRWeJq83vEjRWeJq83vEjRWeJq83vEjRWeJq8w="); // 32 bytes, not the placeholder
         assertTrue(service.status(req).warnings().isEmpty());
+    }
+
+    @Test
+    void warnsWhenTheCredentialKeyIsTheWrongSize() {
+        when(userRoles.countActiveByRoleCode("MSSP_ADMIN")).thenReturn(0L);
+        // 48 bytes: what `openssl rand -base64 48` makes; encrypting with it fails at runtime
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "credentialKey",
+            java.util.Base64.getEncoder().encodeToString(new byte[48]));
+        var warnings = service.status(mock(jakarta.servlet.http.HttpServletRequest.class)).warnings();
+        assertEquals(1, warnings.size());
+        assertTrue(warnings.get(0).contains("48 bytes"), warnings.get(0));
     }
 }
