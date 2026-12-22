@@ -122,6 +122,41 @@ class ProjectServiceTest {
     // ── list() ───────────────────────────────────────────────────────
 
     @Test
+    void listReturnsEachProjectsMembers() {
+        var auth = setAuth("7");
+        var p = project(1L, 5L, null);
+        when(repo.filter(eq(5L), isNull(), any())).thenReturn(new PageImpl<>(List.of(p)));
+        var member = new ProjectMember(1L, 9L, "lead");
+        when(memberRepo.findByIdProjectIdIn(List.of(1L))).thenReturn(List.of(member));
+
+        var result = service.list(5L, null, 0, 20, auth);
+
+        assertEquals(1, result.getContent().get(0).members().size());
+    }
+
+    @Test
+    void updateRejectsAnEndDateBeforeTheStartDate() {
+        var p = project(1L, 5L, null);
+        p.setStartDate(LocalDate.of(2026, 5, 11));
+        var req = new UpdateProjectRequest(null, null, null, LocalDate.of(2026, 5, 8), null, null, null, null);
+
+        assertThrows(ResponseStatusException.class, () -> service.update(1L, req));
+        verify(repo, never()).save(any());
+    }
+
+    @Test
+    void updateLeavesOldInvertedDatesAloneWhenTheRequestDoesNotTouchThem() {
+        var p = project(1L, 5L, null);
+        p.setStartDate(LocalDate.of(2026, 5, 11));
+        p.setEndDate(LocalDate.of(2026, 5, 8));
+        org(5L, "acme");
+
+        service.update(1L, new UpdateProjectRequest("Renamed", null, null, null, null, null, null, null));
+
+        verify(repo).save(p);
+    }
+
+    @Test
     void listWithAnOrganizationIdAssertsOrgAccessAndFiltersByThatOrg() {
         var auth = setAuth("7");
         when(repo.filter(eq(5L), isNull(), any())).thenReturn(Page.empty());

@@ -471,13 +471,13 @@ public class DashboardService {
             }
             case ORGANIZATION -> {
                 seeds.add(new WidgetSeed(DashboardWidgetType.ORG_INFO_STRIP, 0, 0, 12, 2));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "Critical findings", 0, 2, "finding",
+                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P0 findings", 0, 2, "finding",
                     "priority == \"P0\" AND isDraft == false AND isOpen == true"));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "High findings", 2, 2, "finding",
+                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P1 findings", 2, 2, "finding",
                     "priority == \"P1\" AND isDraft == false AND isOpen == true"));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "Medium findings", 4, 2, "finding",
+                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P2 findings", 4, 2, "finding",
                     "priority == \"P2\" AND isDraft == false AND isOpen == true"));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "Low findings", 6, 2, "finding",
+                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P3 findings", 6, 2, "finding",
                     "priority == \"P3\" AND isDraft == false AND isOpen == true"));
                 seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "Due in 7 days", 8, 2, "finding",
                     "slaDeadline != null AND slaDeadline >= now AND slaDeadline <= now+7d AND isDraft == false AND isOpen == true"));

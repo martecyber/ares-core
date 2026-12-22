@@ -9,6 +9,8 @@ import com.martecyber.ares.findings.templates.FindingTemplateField;
 import com.martecyber.ares.findings.templates.FindingTemplateFieldRepository;
 import com.martecyber.ares.kb.testing.TestingProcedure;
 import com.martecyber.ares.kb.testing.TestingProcedureRepository;
+import com.martecyber.ares.reporting.ReportField;
+import com.martecyber.ares.reporting.ReportFieldRepository;
 import com.vladsch.flexmark.html2md.converter.FlexmarkHtmlConverter;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -49,21 +51,25 @@ public class MarkdownMigrationService {
     private final AffectionRepository affectionRepo;
     private final FindingTemplateFieldRepository findingTemplateFieldRepo;
     private final TestingProcedureRepository testingProcedureRepo;
+    private final ReportFieldRepository reportFieldRepo;
 
     public MarkdownMigrationService(FindingRepository findingRepo,
                                      AffectionRepository affectionRepo,
                                      FindingTemplateFieldRepository findingTemplateFieldRepo,
-                                     TestingProcedureRepository testingProcedureRepo) {
+                                     TestingProcedureRepository testingProcedureRepo,
+                                     ReportFieldRepository reportFieldRepo) {
         this.findingRepo = findingRepo;
         this.affectionRepo = affectionRepo;
         this.findingTemplateFieldRepo = findingTemplateFieldRepo;
         this.testingProcedureRepo = testingProcedureRepo;
+        this.reportFieldRepo = reportFieldRepo;
     }
 
     /** Counts of rows actually converted in one run, per entity — returned so both the
      * boot-time caller and the manual admin trigger can report what happened. */
-    public record MigrationResult(int findingFields, int affections, int findingTemplateFields, int testingProcedures) {
-        public int total() { return findingFields + affections + findingTemplateFields + testingProcedures; }
+    public record MigrationResult(int findingFields, int affections, int findingTemplateFields, int testingProcedures,
+                                  int reportFields) {
+        public int total() { return findingFields + affections + findingTemplateFields + testingProcedures + reportFields; }
     }
 
     @Transactional
@@ -72,7 +78,8 @@ public class MarkdownMigrationService {
             migrateFindingFields(),
             migrateAffections(),
             migrateFindingTemplateFields(),
-            migrateTestingProcedures()
+            migrateTestingProcedures(),
+            migrateReportFields()
         );
     }
 
@@ -139,6 +146,17 @@ public class MarkdownMigrationService {
         toConvert.forEach(p -> p.setContent(toMarkdown(p.getContent())));
         testingProcedureRepo.saveAll(toConvert);
         log.info("Migrated {} TestingProcedure(s) from HTML to Markdown", toConvert.size());
+        return toConvert.size();
+    }
+
+    private int migrateReportFields() {
+        List<ReportField> toConvert = reportFieldRepo.findAll().stream()
+            .filter(f -> looksLikeHtml(f.getContent()))
+            .toList();
+        if (toConvert.isEmpty()) return 0;
+        toConvert.forEach(f -> f.setContent(toMarkdown(f.getContent())));
+        reportFieldRepo.saveAll(toConvert);
+        log.info("Migrated {} ReportField(s) from HTML to Markdown", toConvert.size());
         return toConvert.size();
     }
 

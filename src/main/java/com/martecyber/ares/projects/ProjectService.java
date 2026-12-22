@@ -123,7 +123,10 @@ public class ProjectService {
         Map<Long, String> typeNames = loadTypeNames();
         Map<Long, String> typeCodes = loadTypeCodes();
         Map<Long, String> supertypeCodes = loadSupertypeCodes();
-        return res.map(e -> toDto(e, orgNames.getOrDefault(e.getOrganizationId(), ""), typeNames, typeCodes, supertypeCodes, List.of(), List.of()));
+        var membersByProject = memberRepo.findByIdProjectIdIn(res.getContent().stream().map(Project::getId).toList()).stream()
+            .collect(Collectors.groupingBy(m -> m.getId().getProjectId()));
+        return res.map(e -> toDto(e, orgNames.getOrDefault(e.getOrganizationId(), ""), typeNames, typeCodes, supertypeCodes, List.of(),
+            resolveMembersDto(membersByProject.getOrDefault(e.getId(), List.of()))));
     }
 
     public ProjectDto get(Long id, Authentication auth) {
@@ -154,6 +157,8 @@ public class ProjectService {
                 "Retesting projects require both a start and end date");
         }
 
+        requireOrderedDates(req.startDate(), req.endDate());
+
         OffsetDateTime now = OffsetDateTime.now();
         String code = (req.code() != null && !req.code().isBlank())
             ? EntityCodes.projectCode(req.code(), org.getSlug())
@@ -178,6 +183,12 @@ public class ProjectService {
         Map<Long, String> typeCodes = loadTypeCodes();
         Map<Long, String> supertypeCodes = loadSupertypeCodes();
         return toDto(e, org.getName(), typeNames, typeCodes, supertypeCodes, List.of(), List.of());
+    }
+
+    private static void requireOrderedDates(LocalDate start, LocalDate end) {
+        if (start != null && end != null && end.isBefore(start)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The end date is before the start date");
+        }
     }
 
     public String previewCode(Long organizationId, Long typeId) {
@@ -207,6 +218,8 @@ public class ProjectService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                 "Retesting projects require both a start and end date");
         }
+        // only when the request touches the dates: older projects with inverted ones can still be edited otherwise
+        if (req.startDate() != null || req.endDate() != null) requireOrderedDates(e.getStartDate(), e.getEndDate());
 
         e.setUpdatedAt(OffsetDateTime.now());
         repo.save(e);
