@@ -470,22 +470,24 @@ public class DashboardService {
                 seeds.add(new WidgetSeed(DashboardWidgetType.CONTINUOUS_PROJECTS, 8, 9, 4, 12));
             }
             case ORGANIZATION -> {
+                // "Open" here means not yet closed, matching the findings list: a finding whose assets are all
+                // remediated still counts until someone closes it (so not isOpen, which drops it).
                 seeds.add(new WidgetSeed(DashboardWidgetType.ORG_INFO_STRIP, 0, 0, 12, 2));
                 seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P0 findings", 0, 2, "finding",
-                    "priority == \"P0\" AND isDraft == false AND isOpen == true"));
+                    "priority == \"P0\" AND isDraft == false AND status IN [open, in_review]"));
                 seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P1 findings", 2, 2, "finding",
-                    "priority == \"P1\" AND isDraft == false AND isOpen == true"));
+                    "priority == \"P1\" AND isDraft == false AND status IN [open, in_review]"));
                 seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P2 findings", 4, 2, "finding",
-                    "priority == \"P2\" AND isDraft == false AND isOpen == true"));
+                    "priority == \"P2\" AND isDraft == false AND status IN [open, in_review]"));
                 seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P3 findings", 6, 2, "finding",
-                    "priority == \"P3\" AND isDraft == false AND isOpen == true"));
+                    "priority == \"P3\" AND isDraft == false AND status IN [open, in_review]"));
                 seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "Due in 7 days", 8, 2, "finding",
-                    "slaDeadline != null AND slaDeadline >= now AND slaDeadline <= now+7d AND isDraft == false AND isOpen == true"));
+                    "slaDeadline != null AND slaDeadline >= now AND slaDeadline <= now+7d AND isDraft == false AND status IN [open, in_review]"));
                 seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "SLA exceeded", 10, 2, "finding",
-                    "slaDeadline != null AND slaDeadline < now AND isDraft == false AND isOpen == true"));
+                    "slaDeadline != null AND slaDeadline < now AND isDraft == false AND status IN [open, in_review]"));
                 seeds.add(new WidgetSeed(DashboardWidgetType.ACTIVE_PROJECTS_LIST, 0, 4, 6, 5));
                 seeds.add(aqlList(6, 4, 6, 5, "Urgent findings", "finding",
-                    "slaDeadline != null AND isDraft == false AND isOpen == true", "slaDeadline", "asc", 10));
+                    "slaDeadline != null AND isDraft == false AND status IN [open, in_review]", "slaDeadline", "asc", 10));
             }
             case PROJECT -> {
                 seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_IDENTITY_STRIP, 0, 0, 12, 2));
