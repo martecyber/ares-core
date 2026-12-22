@@ -464,6 +464,11 @@ public class DetectionService {
             case "sourcetype", "source"   -> "sourceType";
             default          -> "createdAt";
         };
+        // no order asked for: what still needs work first, then newest
+        if (sortBy == null || sortBy.isBlank()) {
+            return org.springframework.data.domain.Sort.by("settledRank")
+                .and(org.springframework.data.domain.Sort.by(dir, col));
+        }
         return org.springframework.data.domain.Sort.by(dir, col);
     }
 

@@ -43,6 +43,10 @@ public class Detection {
     @Column(name = "status_id", nullable = false)
     private Long statusId;
 
+    /** 1 once nothing is left to do, so the default list order can show actionable detections first. */
+    @org.hibernate.annotations.Formula("(CASE WHEN status IN ('fixed', 'ignored', 'not_affected') THEN 1 ELSE 0 END)")
+    private int settledRank;
+
     @Column(nullable = false, length = 300)
     private String title;
 
