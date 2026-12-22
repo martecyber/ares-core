@@ -125,7 +125,7 @@ class DetectionServiceTest {
         when(projectRepo.findById(10L)).thenReturn(java.util.Optional.of(project));
         service = new DetectionService(repo, affectedRepo, affectionRepo, findingRepo, findingCodes, scoreTypeRepo,
             findingStatusRepo, findingStatusHistoryRepo, assetRepo, referenceCatalogRepo, referenceService, cveRepo, historyRepo,
-            userRepo, tagRepo, tagCatalogRepo, projectRepo, iterationStatsService, orgScope, aqlRegistry,
+            userRepo, tagRepo, tagCatalogRepo, projectRepo, mock(com.martecyber.ares.findings.FindingDueDates.class), iterationStatsService, orgScope, aqlRegistry,
             statusRepo, statusTransitionRepo, workflowEventDispatcher, aqlVariableExpander,
             mock(org.springframework.context.ApplicationEventPublisher.class));
 

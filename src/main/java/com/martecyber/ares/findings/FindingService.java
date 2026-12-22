@@ -44,6 +44,7 @@ public class FindingService {
     private final FindingScoreRepository scoreRepo;
     private final FindingScoreTypeRepository scoreTypeRepo;
     private final ProjectRepository projectRepo;
+    private final FindingDueDates dueDates;
     private final ProjectTypeRepository projectTypeRepo;
     private final FindingTemplateRepository templateRepo;
     private final FindingTemplateFieldRepository templateFieldRepo;
@@ -74,6 +75,7 @@ public class FindingService {
         FindingScoreRepository scoreRepo,
         FindingScoreTypeRepository scoreTypeRepo,
         ProjectRepository projectRepo,
+        FindingDueDates dueDates,
         ProjectTypeRepository projectTypeRepo,
         FindingTemplateRepository templateRepo,
         FindingTemplateFieldRepository templateFieldRepo,
@@ -103,6 +105,7 @@ public class FindingService {
         this.scoreRepo = scoreRepo;
         this.scoreTypeRepo = scoreTypeRepo;
         this.projectRepo = projectRepo;
+        this.dueDates = dueDates;
         this.projectTypeRepo = projectTypeRepo;
         this.templateRepo = templateRepo;
         this.templateFieldRepo = templateFieldRepo;
@@ -598,8 +601,11 @@ public class FindingService {
         // Severity is no longer independently settable — it's derived from whichever
         // score is marked default (see applyDerivedSeverity / addScore / updateScore /
         // removeScore). req.severity() is intentionally ignored here.
-        if (Boolean.TRUE.equals(req.clearDueDate())) f.setDueDate(null);
-        else if (req.dueDate() != null) f.setDueDate(req.dueDate());
+        // clearing an override goes back to the SLA date
+        if (Boolean.TRUE.equals(req.clearDueDate())) {
+            f.setDueDate(null);
+            dueDates.fill(f);
+        } else if (req.dueDate() != null) f.setDueDate(req.dueDate());
 
         if (req.statusId() != null && !req.statusId().equals(f.getStatusId())) {
             FindingStatus newStatus = statusRepo.findById(req.statusId())
@@ -940,6 +946,7 @@ public class FindingService {
             .orElse(null);
         f.setPriority(priority);
         f.setSeverity(priority == null ? null : com.martecyber.ares.common.PriorityThresholds.severityForPriority(priority));
+        dueDates.fill(f);
     }
 
     @Transactional

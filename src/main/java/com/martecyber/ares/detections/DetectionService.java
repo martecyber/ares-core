@@ -67,6 +67,7 @@ public class DetectionService {
     private final DetectionTagRepository tagRepo;
     private final com.martecyber.ares.tags.TagRepository tagCatalogRepo;
     private final ProjectRepository projectRepo;
+    private final com.martecyber.ares.findings.FindingDueDates dueDates;
     private final DetectionIterationStatsService iterationStatsService;
     private final OrgScopeService orgScope;
     private final DetectionAqlRegistry aqlRegistry;
@@ -95,6 +96,7 @@ public class DetectionService {
                             DetectionTagRepository tagRepo,
                             com.martecyber.ares.tags.TagRepository tagCatalogRepo,
                             ProjectRepository projectRepo,
+                            com.martecyber.ares.findings.FindingDueDates dueDates,
                             DetectionIterationStatsService iterationStatsService,
                             OrgScopeService orgScope,
                             DetectionAqlRegistry aqlRegistry,
@@ -113,6 +115,7 @@ public class DetectionService {
         this.tagRepo = tagRepo;
         this.tagCatalogRepo = tagCatalogRepo;
         this.projectRepo = projectRepo;
+        this.dueDates = dueDates;
         this.iterationStatsService = iterationStatsService;
         this.orgScope = orgScope;
         this.affectedRepo = affectedRepo;
@@ -956,6 +959,7 @@ public class DetectionService {
         OffsetDateTime now = OffsetDateTime.now();
         f.setCreatedAt(now);
         f.setUpdatedAt(now);
+        dueDates.fill(f);
         findingRepo.save(f);
 
         findingStatusHistoryRepo.save(new FindingStatusHistory(f.getId(), openStatus.getId(), now));
