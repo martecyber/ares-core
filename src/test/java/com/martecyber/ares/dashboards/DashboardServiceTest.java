@@ -179,8 +179,8 @@ class DashboardServiceTest {
         assertEquals(1, result.size());
         assertEquals("Default", result.get(0).name());
         assertTrue(result.get(0).isDefault());
-        // PLATFORM's seed list has 3 widgets (ORG_CAROUSEL, SCHEDULE_CALENDAR, CONTINUOUS_PROJECTS).
-        verify(widgetRepo, times(3)).save(any());
+        // PLATFORM's seed list has 4 widgets (CLIENT_ATTENTION, ORG_CAROUSEL, SCHEDULE_CALENDAR, CONTINUOUS_PROJECTS).
+        verify(widgetRepo, times(4)).save(any());
     }
 
     @Test

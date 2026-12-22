@@ -21,6 +21,7 @@ public enum DashboardWidgetType {
     AQL_LIST(EnumSet.of(DashboardLevel.ORGANIZATION, DashboardLevel.PROJECT)),
 
     ORG_CAROUSEL(EnumSet.of(DashboardLevel.PLATFORM)),
+    CLIENT_ATTENTION(EnumSet.of(DashboardLevel.PLATFORM)),
     SCHEDULE_CALENDAR(EnumSet.of(DashboardLevel.PLATFORM)),
     CONTINUOUS_PROJECTS(EnumSet.of(DashboardLevel.PLATFORM)),
 

@@ -465,9 +465,10 @@ public class DashboardService {
         List<WidgetSeed> seeds = new ArrayList<>();
         switch (level) {
             case PLATFORM -> {
-                seeds.add(new WidgetSeed(DashboardWidgetType.ORG_CAROUSEL, 0, 0, 12, 9));
-                seeds.add(new WidgetSeed(DashboardWidgetType.SCHEDULE_CALENDAR, 0, 9, 8, 12));
-                seeds.add(new WidgetSeed(DashboardWidgetType.CONTINUOUS_PROJECTS, 8, 9, 4, 12));
+                seeds.add(new WidgetSeed(DashboardWidgetType.CLIENT_ATTENTION, 0, 0, 12, 7));
+                seeds.add(new WidgetSeed(DashboardWidgetType.ORG_CAROUSEL, 0, 7, 12, 9));
+                seeds.add(new WidgetSeed(DashboardWidgetType.SCHEDULE_CALENDAR, 0, 16, 8, 12));
+                seeds.add(new WidgetSeed(DashboardWidgetType.CONTINUOUS_PROJECTS, 8, 16, 4, 12));
             }
             case ORGANIZATION -> {
                 // "Open" here means not yet closed, matching the findings list: a finding whose assets are all
@@ -493,18 +494,18 @@ public class DashboardService {
                 seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_IDENTITY_STRIP, 0, 0, 12, 2));
                 seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_INFO_STRIP, 0, 2, 12, 2));
                 seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_DATE_PROGRESS, 0, 4, 12, 2));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "Findings", 0, 6, "finding", ""));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "Assets", 3, 6, "asset", ""));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "Detections", 6, 6, "detection", ""));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "New detections", 9, 6, "detection", "status == \"new\""));
+                seeds.add(wideCount( "Findings", 0, 6, "finding", ""));
+                seeds.add(wideCount( "Assets", 3, 6, "asset", ""));
+                seeds.add(wideCount( "Detections", 6, 6, "detection", ""));
+                seeds.add(wideCount( "New detections", 9, 6, "detection", "status == \"new\""));
                 if (projectService.isMonitorProject(scopeId)) {
                     seeds.add(new WidgetSeed(DashboardWidgetType.MONITOR_STATS, 0, 8, 2, 2));
                 }
                 int y = 10;
-                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_RULES_LIST, 0, y, 4, 4));
-                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_SCOPE_SUMMARY, 4, y, 4, 4));
-                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_TEAM_LIST, 8, y, 4, 4));
-                seeds.add(aqlList(0, y + 4, 12, 6, "Recent findings", "finding", "isDraft == false", "createdAt", "desc", 8));
+                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_RULES_LIST, 0, y, 4, 6));
+                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_SCOPE_SUMMARY, 4, y, 4, 6));
+                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_TEAM_LIST, 8, y, 4, 6));
+                seeds.add(aqlList(0, y + 6, 12, 6, "Recent findings", "finding", "isDraft == false", "createdAt", "desc", 8));
             }
         }
         return seeds;
@@ -515,6 +516,12 @@ public class DashboardService {
         node.put("entity", entity);
         node.put("aql", aql);
         return new WidgetSeed(type, x, y, 2, 2, node.toString(), title);
+    }
+
+    /** Project dashboards show four counters across, so each takes a quarter of the row. */
+    private WidgetSeed wideCount(String title, int x, int y, String entity, String aql) {
+        var seed = aqlCount(DashboardWidgetType.AQL_COUNT, title, x, y, entity, aql);
+        return new WidgetSeed(seed.type(), x, y, 3, 2, seed.config(), title);
     }
 
     private WidgetSeed aqlList(int x, int y, int w, int h, String title, String entity, String aql,
