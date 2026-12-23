@@ -44,17 +44,14 @@ public class PluginBrowseService {
     private final PluginRepository pluginRepo;
     private final PluginRepositoryClient client;
 
-    // Field initializers double as the value a directly-`new`'d instance keeps (unit tests build
-    // this class without Spring ever processing @Value) — same convention as PluginService's own
-    // identical fields.
-    @Value("${ares.versions.api:1.0.0-beta4}") private String apiVersion = "1.0.0-beta4";
-    @Value("${ares.versions.ui:1.0.0-beta3}") private String uiVersion = "1.0.0-beta3";
+    private final InstanceVersions versions;
 
     public PluginBrowseService(PluginRepositorySourceRepository repoSourceRepo, PluginRepository pluginRepo,
-                                PluginRepositoryClient client) {
+                                PluginRepositoryClient client, InstanceVersions versions) {
         this.repoSourceRepo = repoSourceRepo;
         this.pluginRepo = pluginRepo;
         this.client = client;
+        this.versions = versions;
     }
 
     public List<PluginBrowseEntryDto> browse() {
@@ -62,8 +59,9 @@ public class PluginBrowseService {
         Map<String, Plugin> installedById = new LinkedHashMap<>();
         for (Plugin p : pluginRepo.findAll()) installedById.putIfAbsent(p.getPluginId(), p);
 
+        String uiVersion = versions.ui(); // the repositories are read on other threads
         List<CompletableFuture<List<PluginBrowseEntryDto>>> futures = repos.stream()
-            .map(r -> CompletableFuture.supplyAsync(() -> browseOneRepo(r, installedById))
+            .map(r -> CompletableFuture.supplyAsync(() -> browseOneRepo(r, installedById, uiVersion))
                 .exceptionally(ex -> {
                     log.warn("Plugin repository '{}' ({}) could not be browsed: {}", r.getName(), r.getBaseUrl(), ex.getMessage());
                     return List.of();
@@ -82,29 +80,31 @@ public class PluginBrowseService {
     public List<PluginBrowseVersionDto> browseVersions(Long repositorySourceId, String pluginId) {
         PluginRepositorySource r = repoSourceRepo.findById(repositorySourceId)
             .orElseThrow(() -> NotFoundException.of("plugin repository", repositorySourceId));
-        RepositoryPluginVersionsDto versions = client.fetchPluginVersions(r.getBaseUrl(), pluginId, null);
-        return versions.versions().stream()
+        RepositoryPluginVersionsDto history = client.fetchPluginVersions(r.getBaseUrl(), pluginId, null);
+        String uiVersion = versions.ui();
+        return history.versions().stream()
             .map(v -> {
-                boolean compatible = !v.yanked() && isCompatible(v);
+                boolean compatible = !v.yanked() && isCompatible(v, uiVersion);
                 return new PluginBrowseVersionDto(v.version(), v.sdkVersion(), v.publishedAt(),
-                    v.releaseNotes(), v.yanked(), compatible, compatible ? null : incompatibleReason(v));
+                    v.releaseNotes(), v.yanked(), compatible, compatible ? null : incompatibleReason(v, uiVersion));
             })
             .toList();
     }
 
-    private List<PluginBrowseEntryDto> browseOneRepo(PluginRepositorySource r, Map<String, Plugin> installedById) {
+    private List<PluginBrowseEntryDto> browseOneRepo(PluginRepositorySource r, Map<String, Plugin> installedById,
+                                                     String uiVersion) {
         RepositoryCatalogDto catalog = client.fetchCatalog(r.getBaseUrl());
         List<PluginBrowseEntryDto> out = new ArrayList<>();
         for (var entry : catalog.plugins()) {
-            RepositoryPluginVersionsDto versions;
+            RepositoryPluginVersionsDto history;
             try {
-                versions = client.fetchPluginVersions(r.getBaseUrl(), entry.id(), entry.path());
+                history = client.fetchPluginVersions(r.getBaseUrl(), entry.id(), entry.path());
             } catch (Exception e) {
                 log.warn("Plugin '{}' in repository '{}' could not be read: {}", entry.id(), r.getName(), e.getMessage());
                 continue;
             }
-            String latestCompatible = versions.versions().stream()
-                .filter(v -> !v.yanked() && isCompatible(v))
+            String latestCompatible = history.versions().stream()
+                .filter(v -> !v.yanked() && isCompatible(v, uiVersion))
                 .map(RepositoryPluginVersionsDto.Version::version)
                 .max(PluginVersions::compare)
                 .orElse(null);
@@ -114,19 +114,20 @@ public class PluginBrowseService {
                 && PluginVersions.compare(latestCompatible, installed.getVersion()) > 0;
 
             out.add(new PluginBrowseEntryDto(entry.id(), entry.displayName(), entry.vendor(),
-                entry.icon(), entry.iconLight(), versions.description(), r.getId(), r.getName(),
+                entry.icon(), entry.iconLight(), history.description(), r.getId(), r.getName(),
                 entry.latestVersion(), latestCompatible, latestCompatible != null,
                 installed != null ? installed.getVersion() : null, updateAvailable));
         }
         return out;
     }
 
-    private boolean isCompatible(RepositoryPluginVersionsDto.Version v) {
-        return PluginVersionRange.isInRange(apiVersion, v.minAresApiVersion(), v.maxAresApiVersion())
+    private boolean isCompatible(RepositoryPluginVersionsDto.Version v, String uiVersion) {
+        return PluginVersionRange.isInRange(versions.api(), v.minAresApiVersion(), v.maxAresApiVersion())
             && PluginVersionRange.isInRange(uiVersion, v.minAresUiVersion(), v.maxAresUiVersion());
     }
 
-    private String incompatibleReason(RepositoryPluginVersionsDto.Version v) {
+    private String incompatibleReason(RepositoryPluginVersionsDto.Version v, String uiVersion) {
+        String apiVersion = versions.api();
         if (v.yanked()) return "This version was yanked by its publisher";
         if (!PluginVersionRange.isInRange(apiVersion, v.minAresApiVersion(), v.maxAresApiVersion())) {
             return "Requires ares-core " + rangeLabel(v.minAresApiVersion(), v.maxAresApiVersion()) + " (running " + apiVersion + ")";

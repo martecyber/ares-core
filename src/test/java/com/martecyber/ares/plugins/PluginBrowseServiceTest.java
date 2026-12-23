@@ -31,7 +31,8 @@ class PluginBrowseServiceTest {
         repoSourceRepo = mock(PluginRepositorySourceRepository.class);
         pluginRepo = mock(PluginRepository.class);
         client = mock(PluginRepositoryClient.class);
-        service = new PluginBrowseService(repoSourceRepo, pluginRepo, client);
+        service = new PluginBrowseService(repoSourceRepo, pluginRepo, client,
+            new InstanceVersions(() -> "1.0.0-beta4", () -> "1.0.0-beta3"));
     }
 
     private PluginRepositorySource repoSource(long id, String name, String baseUrl) {

@@ -87,7 +87,8 @@ class PluginDependencyInstallTest {
         });
         when(client.resolveDownloadUrl(anyString(), anyString())).thenAnswer(i -> i.getArgument(1));
 
-        service = new PluginService(repo, loader, sources, client, mock(StorageService.class), pluginsDir.toString());
+        service = new PluginService(repo, loader, sources, client, mock(StorageService.class),
+            new InstanceVersions(() -> "1.0.0-beta4", () -> "1.0.0-beta3"), pluginsDir.toString());
     }
 
     @AfterEach

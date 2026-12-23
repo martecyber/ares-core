@@ -38,7 +38,8 @@ class PluginServiceTest {
         var repoSourceRepo = mock(PluginRepositorySourceRepository.class);
         var repoClient = mock(PluginRepositoryClient.class);
         storage = mock(StorageService.class);
-        service = new PluginService(repo, loader, repoSourceRepo, repoClient, storage, pluginsDir.toString());
+        service = new PluginService(repo, loader, repoSourceRepo, repoClient, storage,
+            new InstanceVersions(() -> "1.0.0-beta4", () -> "1.0.0-beta3"), pluginsDir.toString());
         when(repo.save(any())).thenAnswer(inv -> inv.getArgument(0));
     }
 

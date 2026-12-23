@@ -77,23 +77,21 @@ public class PluginService {
     private final String pluginsDirectory;
     private final HttpClient http;
     private final PluginDependencyResolver resolver;
+    private final InstanceVersions versions;
 
-    // Field initializers double as the value a directly-`new`'d instance keeps (unit tests build
-    // this class without Spring ever processing @Value) — Spring still overrides them from
-    // application.yml/env for a real bean, same default strings VersionsController itself uses.
-    @Value("${ares.versions.api:1.0.0-beta4}") private String apiVersion = "1.0.0-beta4";
-    @Value("${ares.versions.ui:1.0.0-beta3}") private String uiVersion = "1.0.0-beta3";
+    // The initializer is what a directly-`new`'d instance (unit tests) keeps.
     @Value("${ares.storage.s3.buckets.plugins:ares-plugins}") private String pluginsBucket = "ares-plugins";
 
     public PluginService(PluginRepository repo, PluginLoader loader,
                           PluginRepositorySourceRepository repoSourceRepo, PluginRepositoryClient repoClient,
-                          StorageService storage,
+                          StorageService storage, InstanceVersions versions,
                           @Value("${ares.plugins.directory:plugins}") String pluginsDirectory) {
         this.repo = repo;
         this.loader = loader;
         this.repoSourceRepo = repoSourceRepo;
         this.repoClient = repoClient;
         this.storage = storage;
+        this.versions = versions;
         this.pluginsDirectory = pluginsDirectory;
         this.http = HttpClient.newBuilder()
             .connectTimeout(Duration.ofSeconds(15))
@@ -509,13 +507,14 @@ public class PluginService {
     }
 
     /** Rejects a plugin (or one specific dependency's requirement on it) whose declared
-     *  min/max ares-core or ares-ui range this running instance doesn't satisfy — the same
-     *  {@code ares.versions.api}/{@code ares.versions.ui} values {@code VersionsController}
-     *  reports, checked here (not just annotated at browse time by {@link PluginBrowseService})
+     *  min/max ares-core or ares-ui range this running instance doesn't satisfy (see {@link
+     *  InstanceVersions}), checked here (not just annotated at browse time by {@link PluginBrowseService})
      *  so an incompatible plugin can never actually be installed, whether uploaded directly,
      *  installed from a repository, or — via {@code installFromRepository}'s own earlier check —
      *  never even downloaded in the first place. */
     private void assertProductCompatible(String pluginId, String minApi, String maxApi, String minUi, String maxUi) {
+        String apiVersion = versions.api();
+        String uiVersion = versions.ui();
         if (!PluginVersionRange.isInRange(apiVersion, minApi, maxApi)) {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                 "Plugin '" + pluginId + "' requires ares-core " + rangeLabel(minApi, maxApi)
@@ -565,13 +564,14 @@ public class PluginService {
         @Override
         public boolean isInstallable(RepositoryPluginVersionsDto.Version v) {
             return SUPPORTED_SDK_VERSION.equals(v.sdkVersion())
-                && PluginVersionRange.isInRange(apiVersion, v.minAresApiVersion(), v.maxAresApiVersion())
-                && PluginVersionRange.isInRange(uiVersion, v.minAresUiVersion(), v.maxAresUiVersion());
+                && PluginVersionRange.isInRange(versions.api(), v.minAresApiVersion(), v.maxAresApiVersion())
+                && PluginVersionRange.isInRange(versions.ui(), v.minAresUiVersion(), v.maxAresUiVersion());
         }
 
         @Override
         public String instanceVersions() {
-            return "ares-core " + apiVersion + ", ares-ui " + uiVersion;
+            String ui = versions.ui();
+            return "ares-core " + versions.api() + (ui == null ? "" : ", ares-ui " + ui);
         }
     }
 

@@ -18,6 +18,7 @@ final class PluginVersionRange {
     /** True when {@code version} is within [{@code min}, {@code max}] — either bound null means
      *  unbounded on that side; both null always returns true ("no constraint declared"). */
     static boolean isInRange(String version, String min, String max) {
+        if (version == null) return true;
         if (min != null && PluginVersions.compare(version, min) < 0) return false;
         if (max != null && PluginVersions.compare(version, max) > 0) return false;
         return true;
