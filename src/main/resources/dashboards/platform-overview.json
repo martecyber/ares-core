@@ -1,0 +1,17 @@
+{
+  "key": "platform-overview",
+  "version": 1,
+  "level": "PLATFORM",
+  "name": "Overview",
+  "description": "Which clients and engagements need attention",
+  "defaultFor": [
+    {
+      "primary": true
+    }
+  ],
+  "widgets": [
+    {"type": "CLIENT_ATTENTION", "x": 0, "y": 0, "w": 12, "h": 6},
+    {"type": "PROJECT_DEADLINES", "x": 0, "y": 6, "w": 5, "h": 7},
+    {"type": "ORG_CAROUSEL", "x": 5, "y": 6, "w": 7, "h": 7}
+  ]
+}

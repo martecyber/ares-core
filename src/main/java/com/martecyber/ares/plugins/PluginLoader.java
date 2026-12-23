@@ -247,6 +247,7 @@ public class PluginLoader {
             loaded.put(pluginId, lp);
         }
         registerEverything(pluginId, lp);
+        applicationContext.publishEvent(new PluginLoadedEvent(pluginId, jarFile));
     }
 
     /** Always-fresh load, safely replacing any previous registration for {@code pluginId} — see
@@ -264,6 +265,7 @@ public class PluginLoader {
         if (fresh.lifecycle() != null) {
             fresh.lifecycle().onInstall(jdbcTemplate);
         }
+        applicationContext.publishEvent(new PluginLoadedEvent(pluginId, jarFile)); // after onInstall: its project types exist
     }
 
     /** Disable: removes this plugin's registration(s) so it stops being offered — the class bytes

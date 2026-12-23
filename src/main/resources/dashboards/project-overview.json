@@ -1,0 +1,25 @@
+{
+  "key": "project-overview",
+  "version": 1,
+  "level": "PROJECT",
+  "name": "Overview",
+  "description": "General layout for project types without a default of their own",
+  "defaultFor": [
+    {
+      "primary": true
+    }
+  ],
+  "widgets": [
+    {"type": "PROJECT_IDENTITY_STRIP", "x": 0, "y": 0, "w": 12, "h": 2},
+    {"type": "PROJECT_INFO_STRIP", "x": 0, "y": 2, "w": 12, "h": 2},
+    {"type": "PROJECT_DATE_PROGRESS", "x": 0, "y": 4, "w": 12, "h": 2},
+    {"type": "AQL_COUNT", "x": 0, "y": 6, "w": 3, "h": 2, "title": "Findings", "config": {"entity": "finding", "aql": ""}},
+    {"type": "AQL_COUNT", "x": 3, "y": 6, "w": 3, "h": 2, "title": "Assets", "config": {"entity": "asset", "aql": ""}},
+    {"type": "AQL_COUNT", "x": 6, "y": 6, "w": 3, "h": 2, "title": "Detections", "config": {"entity": "detection", "aql": ""}},
+    {"type": "AQL_COUNT", "x": 9, "y": 6, "w": 3, "h": 2, "title": "New detections", "config": {"entity": "detection", "aql": "status == \"new\""}},
+    {"type": "PROJECT_RULES_LIST", "x": 0, "y": 8, "w": 4, "h": 6},
+    {"type": "PROJECT_SCOPE_SUMMARY", "x": 4, "y": 8, "w": 4, "h": 6},
+    {"type": "PROJECT_TEAM_LIST", "x": 8, "y": 8, "w": 4, "h": 6},
+    {"type": "AQL_LIST", "x": 0, "y": 14, "w": 12, "h": 6, "title": "Recent findings", "config": {"entity": "finding", "aql": "isDraft == false", "sortField": "createdAt", "sortDir": "desc", "limit": 8}}
+  ]
+}

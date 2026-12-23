@@ -1,0 +1,16 @@
+{
+  "key": "platform-my-work",
+  "version": 1,
+  "level": "PLATFORM",
+  "name": "My work",
+  "description": "Your own schedule",
+  "defaultFor": [
+    {
+      "primary": false
+    }
+  ],
+  "widgets": [
+    {"type": "SCHEDULE_CALENDAR", "x": 0, "y": 0, "w": 8, "h": 12},
+    {"type": "CONTINUOUS_PROJECTS", "x": 8, "y": 0, "w": 4, "h": 12}
+  ]
+}

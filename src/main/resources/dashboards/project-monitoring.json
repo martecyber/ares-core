@@ -1,0 +1,26 @@
+{
+  "key": "project-monitoring",
+  "version": 1,
+  "level": "PROJECT",
+  "name": "Monitoring",
+  "description": "Current iteration, SLA and trend of continuous monitoring",
+  "defaultFor": [
+    {
+      "projectType": "MONITOR",
+      "primary": true
+    }
+  ],
+  "widgets": [
+    {"type": "PROJECT_IDENTITY_STRIP", "x": 0, "y": 0, "w": 12, "h": 2},
+    {"type": "MONITOR_STATS", "x": 0, "y": 2, "w": 3, "h": 2},
+    {"type": "AQL_COUNT", "x": 3, "y": 2, "w": 3, "h": 2, "title": "SLA exceeded", "config": {"entity": "finding", "aql": "slaDeadline != null AND slaDeadline < now AND isDraft == false AND status IN [open, in_review]", "tone": "red"}},
+    {"type": "AQL_COUNT", "x": 6, "y": 2, "w": 3, "h": 2, "title": "Due in 7 days", "config": {"entity": "finding", "aql": "slaDeadline != null AND slaDeadline >= now AND slaDeadline <= now+7d AND isDraft == false AND status IN [open, in_review]", "tone": "orange"}},
+    {"type": "AQL_COUNT", "x": 9, "y": 2, "w": 3, "h": 2, "title": "Open findings", "config": {"entity": "finding", "aql": "isDraft == false AND status IN [open, in_review]"}},
+    {"type": "AQL_CHART", "x": 0, "y": 4, "w": 8, "h": 6, "title": "Findings per iteration", "config": {"entity": "finding", "aql": "isDraft == false", "chartType": "bar_stacked", "groupByField": "createdAt", "dateBucket": "iteration", "seriesField": "priority"}},
+    {"type": "AQL_CHART", "x": 8, "y": 4, "w": 4, "h": 6, "title": "Open findings by priority", "config": {"entity": "finding", "aql": "isDraft == false AND status IN [open, in_review]", "chartType": "bar", "groupByField": "priority", "sortMode": "label_asc"}},
+    {"type": "AQL_LIST", "x": 0, "y": 10, "w": 8, "h": 7, "title": "SLA queue", "config": {"entity": "finding", "aql": "slaDeadline != null AND isDraft == false AND status IN [open, in_review]", "sortField": "slaDeadline", "sortDir": "asc", "limit": 10}},
+    {"type": "PROJECT_RULES_LIST", "x": 8, "y": 10, "w": 4, "h": 7},
+    {"type": "AQL_CHART", "x": 0, "y": 17, "w": 8, "h": 5, "title": "New detections per week", "config": {"entity": "detection", "aql": "", "chartType": "bar", "groupByField": "createdAt", "dateBucket": "week"}},
+    {"type": "AQL_CHART", "x": 8, "y": 17, "w": 4, "h": 5, "title": "Assets by type", "config": {"entity": "asset", "aql": "", "chartType": "bar", "groupByField": "type", "topN": 8}}
+  ]
+}

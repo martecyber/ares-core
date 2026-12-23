@@ -53,6 +53,11 @@ public final class DashboardDtos {
      *  {@code name} defaults to the source dashboard's own name when blank/omitted. */
     public record SaveAsTemplateRequest(String name, String description) {}
 
+    /** What a template is a default for. {@code projectType} is a type code, or null. */
+    public record TemplateDefaultDto(Long templateId, String projectType, boolean primary) {}
+    public record TemplateAssignment(String projectType, boolean primary) {}
+    public record SetTemplateDefaultsRequest(List<TemplateAssignment> defaults) {}
+
     /** One widget as sent by the grid editor on save — {@code id} is null for a newly added
      *  widget, otherwise identifies an existing row to update in place. */
     public record WidgetInput(Long id, DashboardWidgetType type, String title, JsonNode config,

@@ -24,6 +24,7 @@ public enum DashboardWidgetType {
     CLIENT_ATTENTION(EnumSet.of(DashboardLevel.PLATFORM)),
     SCHEDULE_CALENDAR(EnumSet.of(DashboardLevel.PLATFORM)),
     CONTINUOUS_PROJECTS(EnumSet.of(DashboardLevel.PLATFORM)),
+    PROJECT_DEADLINES(EnumSet.of(DashboardLevel.PLATFORM)),
 
     ACTIVE_PROJECTS_LIST(EnumSet.of(DashboardLevel.ORGANIZATION)),
     ORG_INFO_STRIP(EnumSet.of(DashboardLevel.ORGANIZATION)),

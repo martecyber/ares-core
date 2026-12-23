@@ -25,7 +25,11 @@ public class DashboardController {
 
     private final DashboardService service;
 
-    public DashboardController(DashboardService service) {
+    private final DashboardAttentionService attention;
+
+    public DashboardController(DashboardService service,
+                              DashboardAttentionService attention) {
+        this.attention = attention;
         this.service = service;
     }
 
@@ -76,6 +80,36 @@ public class DashboardController {
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
     public List<DashboardSummary> listTemplates(@RequestParam DashboardLevel level) {
         return service.listTemplates(level);
+    }
+
+    @Operation(summary = "Untriaged urgent detections per project", operationId = "attentionDetections")
+    @GetMapping("/attention/detections")
+    @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
+    public List<DashboardAttentionService.UntriagedRow> attentionDetections() {
+        return attention.untriaged();
+    }
+
+    @Operation(summary = "Overdue, ending and unapproved projects", operationId = "attentionDeadlines")
+    @GetMapping("/attention/deadlines")
+    @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
+    public List<DashboardAttentionService.DeadlineRow> attentionDeadlines() {
+        return attention.deadlines();
+    }
+
+    @Operation(summary = "List template defaults", operationId = "listTemplateDefaults")
+    @GetMapping("/template-defaults")
+    @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
+    public List<TemplateDefaultDto> listTemplateDefaults(@RequestParam DashboardLevel level) {
+        return service.listTemplateDefaults(level);
+    }
+
+    @Operation(summary = "Set template defaults", operationId = "setTemplateDefaults")
+    @PutMapping("/templates/{templateId}/defaults")
+    @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")
+    public ResponseEntity<Void> setTemplateDefaults(@PathVariable Long templateId,
+                                                    @Valid @RequestBody SetTemplateDefaultsRequest req) {
+        service.setTemplateDefaults(templateId, req);
+        return ResponseEntity.noContent().build();
     }
 
     @Operation(summary = "Create template", operationId = "createTemplate")

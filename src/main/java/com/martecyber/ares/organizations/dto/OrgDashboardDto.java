@@ -14,7 +14,7 @@ public record OrgDashboardDto(
     ) {}
 
     public record ActiveProject(
-        Long id, String name, String code, String status, LocalDate startDate
+        Long id, String name, String code, String status, LocalDate startDate, LocalDate endDate
     ) {}
 
     public record UrgentFinding(

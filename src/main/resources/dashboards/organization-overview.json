@@ -1,0 +1,23 @@
+{
+  "key": "organization-overview",
+  "version": 1,
+  "level": "ORGANIZATION",
+  "name": "Overview",
+  "description": "Open findings, deadlines and active projects of a client",
+  "defaultFor": [
+    {
+      "primary": true
+    }
+  ],
+  "widgets": [
+    {"type": "ORG_INFO_STRIP", "x": 0, "y": 0, "w": 12, "h": 2},
+    {"type": "AQL_COUNT", "x": 0, "y": 2, "w": 2, "h": 2, "title": "P0 findings", "config": {"entity": "finding", "aql": "priority == \"P0\" AND isDraft == false AND status IN [open, in_review]", "tone": "red"}},
+    {"type": "AQL_COUNT", "x": 2, "y": 2, "w": 2, "h": 2, "title": "P1 findings", "config": {"entity": "finding", "aql": "priority == \"P1\" AND isDraft == false AND status IN [open, in_review]", "tone": "orange"}},
+    {"type": "AQL_COUNT", "x": 4, "y": 2, "w": 2, "h": 2, "title": "P2 findings", "config": {"entity": "finding", "aql": "priority == \"P2\" AND isDraft == false AND status IN [open, in_review]"}},
+    {"type": "AQL_COUNT", "x": 6, "y": 2, "w": 2, "h": 2, "title": "P3 findings", "config": {"entity": "finding", "aql": "priority == \"P3\" AND isDraft == false AND status IN [open, in_review]"}},
+    {"type": "AQL_COUNT", "x": 8, "y": 2, "w": 2, "h": 2, "title": "Due in 7 days", "config": {"entity": "finding", "aql": "slaDeadline != null AND slaDeadline >= now AND slaDeadline <= now+7d AND isDraft == false AND status IN [open, in_review]", "tone": "orange"}},
+    {"type": "AQL_COUNT", "x": 10, "y": 2, "w": 2, "h": 2, "title": "SLA exceeded", "config": {"entity": "finding", "aql": "slaDeadline != null AND slaDeadline < now AND isDraft == false AND status IN [open, in_review]", "tone": "red"}},
+    {"type": "ACTIVE_PROJECTS_LIST", "x": 0, "y": 4, "w": 6, "h": 5},
+    {"type": "AQL_LIST", "x": 6, "y": 4, "w": 6, "h": 5, "title": "Urgent findings", "config": {"entity": "finding", "aql": "slaDeadline != null AND isDraft == false AND status IN [open, in_review]", "sortField": "slaDeadline", "sortDir": "asc", "limit": 10}}
+  ]
+}

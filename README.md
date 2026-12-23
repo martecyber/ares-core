@@ -93,6 +93,10 @@ Key env vars (prod):
 docker build -t ares/ares-core:dev .      # container image
 ```
 
+## Dashboards
+
+Default dashboards, templates and definition files: [docs/DASHBOARDS.md](docs/DASHBOARDS.md).
+
 ## Migrations
 
 Flyway runs on startup. SQL files: `src/main/resources/db/migration/V*__*.sql`.

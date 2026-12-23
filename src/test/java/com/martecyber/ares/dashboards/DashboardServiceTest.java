@@ -8,6 +8,9 @@ import com.martecyber.ares.organizations.OrganizationRepository;
 import com.martecyber.ares.projects.Project;
 import com.martecyber.ares.projects.ProjectRepository;
 import com.martecyber.ares.projects.ProjectService;
+import com.martecyber.ares.projects.ProjectType;
+import com.martecyber.ares.projects.ProjectTypeRepository;
+import com.martecyber.ares.projects.Project;
 import com.martecyber.ares.users.OrgScopeService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +47,8 @@ class DashboardServiceTest {
     private DashboardWidgetDataService widgetDataService;
     private OrganizationRepository orgRepo;
     private ProjectRepository projectRepo;
+    private ProjectTypeRepository typeRepo;
+    private DashboardTemplateDefaultRepository defaultRepo;
     private DashboardService service;
     private final ObjectMapper mapper = new ObjectMapper();
 
@@ -56,7 +61,10 @@ class DashboardServiceTest {
         widgetDataService = mock(DashboardWidgetDataService.class);
         orgRepo = mock(OrganizationRepository.class);
         projectRepo = mock(ProjectRepository.class);
-        service = new DashboardService(repo, widgetRepo, orgScope, projectService, widgetDataService, orgRepo, projectRepo);
+        typeRepo = mock(ProjectTypeRepository.class);
+        defaultRepo = mock(DashboardTemplateDefaultRepository.class);
+        service = new DashboardService(repo, widgetRepo, orgScope, projectService, widgetDataService, orgRepo, projectRepo,
+            typeRepo, defaultRepo);
 
         when(repo.save(any())).thenAnswer(inv -> inv.getArgument(0));
         when(repo.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
@@ -168,31 +176,60 @@ class DashboardServiceTest {
         verify(repo, never()).save(any());
     }
 
-    @Test
-    void listLazilySeedsADefaultDashboardWithItsWidgetsWhenNoneExist() {
-        mockPlatformAdmin(true);
-        when(repo.findByLevelAndScopeIdAndIsTemplateFalseOrderByIsDefaultDescNameAsc(DashboardLevel.PLATFORM, null))
-            .thenReturn(List.of());
+    private Dashboard template(Long id, DashboardLevel level, String name) {
+        Dashboard t = dashboard(id, level, null, true);
+        t.setName(name);
+        DashboardWidgetType type = level == DashboardLevel.PLATFORM ? DashboardWidgetType.ORG_CAROUSEL : DashboardWidgetType.AQL_COUNT;
+        when(widgetRepo.findByDashboardId(id)).thenReturn(List.of(widget(id * 100, id, type, "{}")));
+        return t;
+    }
 
-        var result = service.list(DashboardLevel.PLATFORM, null);
-
-        assertEquals(1, result.size());
-        assertEquals("Default", result.get(0).name());
-        assertTrue(result.get(0).isDefault());
-        // PLATFORM's seed list has 4 widgets (CLIENT_ATTENTION, ORG_CAROUSEL, SCHEDULE_CALENDAR, CONTINUOUS_PROJECTS).
-        verify(widgetRepo, times(4)).save(any());
+    private void project(Long projectId, Long typeId, Long parentTypeId) {
+        Project p = mock(Project.class);
+        when(p.getTypeId()).thenReturn(typeId);
+        when(projectRepo.findById(projectId)).thenReturn(Optional.of(p));
+        ProjectType type = new ProjectType();
+        type.setSupertypeId(parentTypeId);
+        when(typeRepo.findById(typeId)).thenReturn(Optional.of(type));
     }
 
     @Test
-    void listSeedsProjectLevelDefaultIncludingMonitorStatsOnlyForMonitorProjects() {
-        when(repo.findByLevelAndScopeIdAndIsTemplateFalseOrderByIsDefaultDescNameAsc(DashboardLevel.PROJECT, 9L))
-            .thenReturn(List.of());
-        when(projectService.isMonitorProject(9L)).thenReturn(true);
+    void listCopiesTheDefaultTemplatesWithThePrimaryOneFirst() {
+        template(10L, DashboardLevel.PLATFORM, "My work");
+        template(11L, DashboardLevel.PLATFORM, "Overview");
+        when(defaultRepo.findByLevel(DashboardLevel.PLATFORM)).thenReturn(List.of(
+            new DashboardTemplateDefault(10L, null, false), new DashboardTemplateDefault(11L, null, true)));
 
-        service.list(DashboardLevel.PROJECT, 9L);
+        var result = service.list(DashboardLevel.PLATFORM, null);
 
-        // Base project seed set has 11 widgets; +1 (MONITOR_STATS) when isMonitorProject is true.
-        verify(widgetRepo, times(12)).save(any());
+        assertEquals(List.of("Overview", "My work"), result.stream().map(r -> r.name()).toList());
+        assertTrue(result.get(0).isDefault());
+        assertFalse(result.get(1).isDefault());
+        verify(widgetRepo, times(2)).save(any());
+    }
+
+    /** BH_H1 has no defaults of its own, so it takes BH's; a type with none at all takes the general ones. */
+    @Test
+    void projectDefaultsComeFromTheTypeThenItsParentThenTheGeneralOnes() {
+        template(10L, DashboardLevel.PROJECT, "Overview");
+        template(11L, DashboardLevel.PROJECT, "Bug bounty");
+        when(defaultRepo.findByLevel(DashboardLevel.PROJECT)).thenReturn(List.of(
+            new DashboardTemplateDefault(10L, null, true), new DashboardTemplateDefault(11L, 17L, true)));
+        project(9L, 21L, 17L);
+        when(typeRepo.findById(17L)).thenReturn(Optional.of(new ProjectType()));
+        project(8L, 22L, null);
+
+        assertEquals(List.of("Bug bounty"), service.list(DashboardLevel.PROJECT, 9L).stream().map(r -> r.name()).toList());
+        assertEquals(List.of("Overview"), service.list(DashboardLevel.PROJECT, 8L).stream().map(r -> r.name()).toList());
+    }
+
+    @Test
+    void listLeavesOneEmptyDashboardWhenNoTemplateIsADefault() {
+        var result = service.list(DashboardLevel.ORGANIZATION, 3L);
+
+        assertEquals(1, result.size());
+        assertTrue(result.get(0).isDefault());
+        verify(widgetRepo, never()).save(any());
     }
 
     // ── get() ──────────────────────────────────────────────────────────

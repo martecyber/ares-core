@@ -180,7 +180,7 @@ public class OrganizationService {
             .map(e -> new OrgDashboardDto.ActiveProject(
                 e.getId(), e.getName(), e.getCode(),
                 com.martecyber.ares.projects.ProjectService.computeStatus(e),
-                e.getStartDate()))
+                e.getStartDate(), e.getEndDate()))
             .toList();
 
         // Published open findings for this org

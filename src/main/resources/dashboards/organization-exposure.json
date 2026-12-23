@@ -1,0 +1,23 @@
+{
+  "key": "organization-exposure",
+  "version": 1,
+  "level": "ORGANIZATION",
+  "name": "Exposure",
+  "description": "Deadlines, then how findings and assets are distributed",
+  "defaultFor": [
+    {
+      "primary": false
+    }
+  ],
+  "widgets": [
+    {"type": "AQL_COUNT", "x": 0, "y": 0, "w": 3, "h": 2, "title": "SLA exceeded", "config": {"entity": "finding", "aql": "slaDeadline != null AND slaDeadline < now AND isDraft == false AND status IN [open, in_review]", "tone": "red"}},
+    {"type": "AQL_COUNT", "x": 3, "y": 0, "w": 3, "h": 2, "title": "Due in 7 days", "config": {"entity": "finding", "aql": "slaDeadline != null AND slaDeadline >= now AND slaDeadline <= now+7d AND isDraft == false AND status IN [open, in_review]", "tone": "orange"}},
+    {"type": "AQL_COUNT", "x": 6, "y": 0, "w": 3, "h": 2, "title": "Open P0", "config": {"entity": "finding", "aql": "priority == \"P0\" AND isDraft == false AND status IN [open, in_review]", "tone": "red"}},
+    {"type": "AQL_COUNT", "x": 9, "y": 0, "w": 3, "h": 2, "title": "Open P1", "config": {"entity": "finding", "aql": "priority == \"P1\" AND isDraft == false AND status IN [open, in_review]", "tone": "orange"}},
+    {"type": "AQL_CHART", "x": 0, "y": 2, "w": 4, "h": 6, "title": "Open findings by priority", "config": {"entity": "finding", "aql": "isDraft == false AND status IN [open, in_review]", "chartType": "bar", "groupByField": "priority", "sortMode": "label_asc"}},
+    {"type": "AQL_CHART", "x": 4, "y": 2, "w": 8, "h": 6, "title": "Findings created per month", "config": {"entity": "finding", "aql": "isDraft == false", "chartType": "bar_stacked", "groupByField": "createdAt", "dateBucket": "month", "seriesField": "priority"}},
+    {"type": "AQL_LIST", "x": 0, "y": 8, "w": 8, "h": 6, "title": "SLA queue", "config": {"entity": "finding", "aql": "slaDeadline != null AND isDraft == false AND status IN [open, in_review]", "sortField": "slaDeadline", "sortDir": "asc", "limit": 10}},
+    {"type": "AQL_CHART", "x": 8, "y": 8, "w": 4, "h": 6, "title": "Assets by type", "config": {"entity": "asset", "aql": "", "chartType": "bar", "groupByField": "type", "topN": 8}},
+    {"type": "ACTIVE_PROJECTS_LIST", "x": 0, "y": 14, "w": 12, "h": 5}
+  ]
+}

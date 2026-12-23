@@ -8,6 +8,7 @@ import com.martecyber.ares.dashboards.dto.DashboardPresentationDtos.DashboardBro
 import com.martecyber.ares.organizations.OrganizationRepository;
 import com.martecyber.ares.projects.ProjectRepository;
 import com.martecyber.ares.projects.ProjectService;
+import com.martecyber.ares.projects.ProjectTypeRepository;
 import com.martecyber.ares.users.OrgScopeService;
 import jakarta.transaction.Transactional;
 import org.slf4j.Logger;
@@ -27,10 +28,9 @@ import java.util.Set;
 
 /**
  * CRUD + permission checks + lazy default-dashboard creation for the dashboards remodel. Every
- * scope (the platform singleton, an organization, a project) gets its "Default" dashboard —
- * pre-populated with the widget set that reproduces what the 3 hardcoded pages used to show —
- * created lazily on first {@link #list}, rather than a migration backfill (works for
- * orgs/projects created after this ships too, with no separate seeding step).
+ * scope (the platform singleton, an organization, a project) gets copies of the templates declared
+ * as its defaults, created lazily on first {@link #list}. The shipped ones are in
+ * {@code resources/dashboards} and imported by {@link DashboardDefinitionImporter}.
  */
 @Service
 public class DashboardService {
@@ -52,12 +52,17 @@ public class DashboardService {
     private final DashboardWidgetDataService widgetDataService;
     private final OrganizationRepository orgRepo;
     private final ProjectRepository projectRepo;
+    private final ProjectTypeRepository typeRepo;
+    private final DashboardTemplateDefaultRepository defaultRepo;
     private final ObjectMapper mapper = new ObjectMapper();
 
     public DashboardService(DashboardRepository repo, DashboardWidgetRepository widgetRepo,
                              OrgScopeService orgScope, ProjectService projectService,
                              DashboardWidgetDataService widgetDataService,
-                             OrganizationRepository orgRepo, ProjectRepository projectRepo) {
+                             OrganizationRepository orgRepo, ProjectRepository projectRepo,
+                             ProjectTypeRepository typeRepo, DashboardTemplateDefaultRepository defaultRepo) {
+        this.typeRepo = typeRepo;
+        this.defaultRepo = defaultRepo;
         this.repo = repo;
         this.widgetRepo = widgetRepo;
         this.orgScope = orgScope;
@@ -130,7 +135,8 @@ public class DashboardService {
         assertViewAccess(level, scopeId);
         List<Dashboard> existing = repo.findByLevelAndScopeIdAndIsTemplateFalseOrderByIsDefaultDescNameAsc(level, scopeId);
         if (existing.isEmpty()) {
-            existing = List.of(createDefault(level, scopeId));
+            // Only on this first access, so a dashboard someone deletes doesn't come back.
+            return createDefaults(level, scopeId).stream().map(DashboardSummary::from).toList();
         }
         return existing.stream().map(DashboardSummary::from).toList();
     }
@@ -344,33 +350,8 @@ public class DashboardService {
         }
         assertEditAccess(tpl.getLevel(), scopeId); // real target scope — normal scope-based check
 
-        Dashboard d = new Dashboard();
-        d.setLevel(tpl.getLevel());
-        d.setScopeId(scopeId);
-        d.setName(name == null || name.isBlank() ? tpl.getName() : name.trim());
-        d.setDefault(repo.countByLevelAndScopeIdAndIsTemplateFalse(tpl.getLevel(), scopeId) == 0);
-        d.setCreatedBy(currentUserId());
-        d = repo.save(d);
-
-        for (DashboardWidget src : widgetRepo.findByDashboardId(tpl.getId())) {
-            DashboardWidgetType type = src.getType();
-            if (type == null || !type.allowedAt(d.getLevel())) {
-                log.warn("Skipping widget {} ({}) copying template {} to dashboard {} — no longer valid at {} level",
-                    src.getId(), src.getTypeName(), templateId, d.getId(), d.getLevel());
-                continue;
-            }
-            DashboardWidget w = new DashboardWidget();
-            w.setDashboardId(d.getId());
-            w.setType(type);
-            w.setTitle(src.getTitle());
-            w.setConfig(src.getConfig());
-            w.setPosX(src.getPosX());
-            w.setPosY(src.getPosY());
-            w.setWidth(src.getWidth());
-            w.setHeight(src.getHeight());
-            widgetRepo.save(w);
-        }
-        return DashboardSummary.from(d);
+        boolean first = repo.countByLevelAndScopeIdAndIsTemplateFalse(tpl.getLevel(), scopeId) == 0;
+        return DashboardSummary.from(copy(tpl, scopeId, name == null || name.isBlank() ? tpl.getName() : name.trim(), first));
     }
 
     /** Snapshots {@code dashboardId}'s current widgets into a brand-new template — the reverse
@@ -431,108 +412,117 @@ public class DashboardService {
         return DashboardSummary.from(d);
     }
 
-    // ── Default-dashboard seeding ────────────────────────────────────────────
+    // ── Default dashboards ───────────────────────────────────────────────────
 
-    private Dashboard createDefault(DashboardLevel level, Long scopeId) {
+    /** A new scope gets a copy of each template declared as a default for it; the first one opens. */
+    private List<Dashboard> createDefaults(DashboardLevel level, Long scopeId) {
+        List<Dashboard> created = new ArrayList<>();
+        for (Dashboard tpl : defaultTemplates(level, scopeId)) {
+            created.add(copy(tpl, scopeId, tpl.getName(), created.isEmpty()));
+        }
+        if (created.isEmpty()) { // every default was removed: something still has to be there to edit
+            Dashboard d = new Dashboard();
+            d.setLevel(level);
+            d.setScopeId(scopeId);
+            d.setName("Default");
+            d.setDefault(true);
+            d.setCreatedBy(currentUserId());
+            created.add(repo.save(d));
+        }
+        return created;
+    }
+
+    /** The primary one first, then by name. A project type without defaults of its own uses its parent's, and
+     *  in the end those assigned to no type at all. */
+    private List<Dashboard> defaultTemplates(DashboardLevel level, Long scopeId) {
+        List<DashboardTemplateDefault> all = defaultRepo.findByLevel(level);
+        List<DashboardTemplateDefault> chosen = List.of();
+        if (level == DashboardLevel.PROJECT) {
+            Long typeId = projectRepo.findById(scopeId).map(p -> p.getTypeId()).orElse(null);
+            for (int depth = 0; typeId != null && chosen.isEmpty() && depth < 5; depth++) {
+                Long current = typeId;
+                chosen = all.stream().filter(a -> current.equals(a.getProjectTypeId())).toList();
+                typeId = typeRepo.findById(current).map(t -> t.getSupertypeId()).orElse(null);
+            }
+        }
+        if (chosen.isEmpty()) chosen = all.stream().filter(a -> a.getProjectTypeId() == null).toList();
+
+        record Candidate(Dashboard template, boolean primary) {}
+        return chosen.stream()
+            .map(a -> repo.findById(a.getTemplateId()).map(t -> new Candidate(t, a.isPrimary())).orElse(null))
+            .filter(java.util.Objects::nonNull)
+            .sorted(java.util.Comparator.comparing((Candidate c) -> !c.primary()).thenComparing(c -> c.template().getName()))
+            .map(Candidate::template)
+            .toList();
+    }
+
+    private Dashboard copy(Dashboard tpl, Long scopeId, String name, boolean isDefault) {
         Dashboard d = new Dashboard();
-        d.setLevel(level);
+        d.setLevel(tpl.getLevel());
         d.setScopeId(scopeId);
-        d.setName("Default");
-        d.setDefault(true);
+        d.setName(name);
+        d.setDefault(isDefault);
         d.setCreatedBy(currentUserId());
         d = repo.save(d);
 
-        for (WidgetSeed seed : defaultWidgetSeeds(level, scopeId)) {
+        for (DashboardWidget src : widgetRepo.findByDashboardId(tpl.getId())) {
+            DashboardWidgetType type = src.getType();
+            if (type == null || !type.allowedAt(d.getLevel())) {
+                log.warn("Skipping widget {} ({}) copying template {} to dashboard {} — no longer valid at {} level",
+                    src.getId(), src.getTypeName(), tpl.getId(), d.getId(), d.getLevel());
+                continue;
+            }
             DashboardWidget w = new DashboardWidget();
             w.setDashboardId(d.getId());
-            w.setType(seed.type());
-            w.setTitle(seed.title());
-            w.setConfig(seed.config());
-            w.setPosX(seed.x());
-            w.setPosY(seed.y());
-            w.setWidth(seed.w());
-            w.setHeight(seed.h());
+            w.setType(type);
+            w.setTitle(src.getTitle());
+            w.setConfig(src.getConfig());
+            w.setPosX(src.getPosX());
+            w.setPosY(src.getPosY());
+            w.setWidth(src.getWidth());
+            w.setHeight(src.getHeight());
             widgetRepo.save(w);
         }
         return d;
     }
 
-    private record WidgetSeed(DashboardWidgetType type, int x, int y, int w, int h, String config, String title) {
-        WidgetSeed(DashboardWidgetType type, int x, int y, int w, int h) { this(type, x, y, w, h, "{}", null); }
+    @Transactional
+    public List<TemplateDefaultDto> listTemplateDefaults(DashboardLevel level) {
+        if (!isStaff(currentAuth())) throw new AccessDeniedException("Dashboard templates are staff-only");
+        return defaultRepo.findByLevel(level).stream()
+            .map(a -> new TemplateDefaultDto(a.getTemplateId(), a.getProjectTypeId() == null ? null
+                : typeRepo.findById(a.getProjectTypeId()).map(t -> t.getCode()).orElse(null), a.isPrimary()))
+            .toList();
     }
 
-    private List<WidgetSeed> defaultWidgetSeeds(DashboardLevel level, Long scopeId) {
-        List<WidgetSeed> seeds = new ArrayList<>();
-        switch (level) {
-            case PLATFORM -> {
-                seeds.add(new WidgetSeed(DashboardWidgetType.CLIENT_ATTENTION, 0, 0, 12, 7));
-                seeds.add(new WidgetSeed(DashboardWidgetType.ORG_CAROUSEL, 0, 7, 12, 9));
-                seeds.add(new WidgetSeed(DashboardWidgetType.SCHEDULE_CALENDAR, 0, 16, 8, 12));
-                seeds.add(new WidgetSeed(DashboardWidgetType.CONTINUOUS_PROJECTS, 8, 16, 4, 12));
-            }
-            case ORGANIZATION -> {
-                // "Open" here means not yet closed, matching the findings list: a finding whose assets are all
-                // remediated still counts until someone closes it (so not isOpen, which drops it).
-                seeds.add(new WidgetSeed(DashboardWidgetType.ORG_INFO_STRIP, 0, 0, 12, 2));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P0 findings", 0, 2, "finding",
-                    "priority == \"P0\" AND isDraft == false AND status IN [open, in_review]"));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P1 findings", 2, 2, "finding",
-                    "priority == \"P1\" AND isDraft == false AND status IN [open, in_review]"));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P2 findings", 4, 2, "finding",
-                    "priority == \"P2\" AND isDraft == false AND status IN [open, in_review]"));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "P3 findings", 6, 2, "finding",
-                    "priority == \"P3\" AND isDraft == false AND status IN [open, in_review]"));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "Due in 7 days", 8, 2, "finding",
-                    "slaDeadline != null AND slaDeadline >= now AND slaDeadline <= now+7d AND isDraft == false AND status IN [open, in_review]"));
-                seeds.add(aqlCount(DashboardWidgetType.AQL_COUNT, "SLA exceeded", 10, 2, "finding",
-                    "slaDeadline != null AND slaDeadline < now AND isDraft == false AND status IN [open, in_review]"));
-                seeds.add(new WidgetSeed(DashboardWidgetType.ACTIVE_PROJECTS_LIST, 0, 4, 6, 5));
-                seeds.add(aqlList(6, 4, 6, 5, "Urgent findings", "finding",
-                    "slaDeadline != null AND isDraft == false AND status IN [open, in_review]", "slaDeadline", "asc", 10));
-            }
-            case PROJECT -> {
-                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_IDENTITY_STRIP, 0, 0, 12, 2));
-                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_INFO_STRIP, 0, 2, 12, 2));
-                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_DATE_PROGRESS, 0, 4, 12, 2));
-                seeds.add(wideCount( "Findings", 0, 6, "finding", ""));
-                seeds.add(wideCount( "Assets", 3, 6, "asset", ""));
-                seeds.add(wideCount( "Detections", 6, 6, "detection", ""));
-                seeds.add(wideCount( "New detections", 9, 6, "detection", "status == \"new\""));
-                if (projectService.isMonitorProject(scopeId)) {
-                    seeds.add(new WidgetSeed(DashboardWidgetType.MONITOR_STATS, 0, 8, 2, 2));
+    /** Replaces what {@code templateId} is a default for. Making it primary takes that from any other one. */
+    @Transactional
+    public void setTemplateDefaults(Long templateId, SetTemplateDefaultsRequest req) {
+        if (!isStaff(currentAuth())) throw new AccessDeniedException("Dashboard templates are staff-only");
+        Dashboard tpl = repo.findById(templateId).filter(Dashboard::isTemplate)
+            .orElseThrow(() -> NotFoundException.of("dashboard template", templateId));
+        Map<Long, Boolean> wanted = new java.util.LinkedHashMap<>(); // project type id -> primary
+        for (TemplateAssignment a : req.defaults() == null ? List.<TemplateAssignment>of() : req.defaults()) {
+            Long typeId = null;
+            if (a.projectType() != null) {
+                if (tpl.getLevel() != DashboardLevel.PROJECT) {
+                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only project templates are assigned by project type");
                 }
-                int y = 10;
-                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_RULES_LIST, 0, y, 4, 6));
-                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_SCOPE_SUMMARY, 4, y, 4, 6));
-                seeds.add(new WidgetSeed(DashboardWidgetType.PROJECT_TEAM_LIST, 8, y, 4, 6));
-                seeds.add(aqlList(0, y + 6, 12, 6, "Recent findings", "finding", "isDraft == false", "createdAt", "desc", 8));
+                typeId = typeRepo.findByCode(a.projectType())
+                    .orElseThrow(() -> NotFoundException.of("project type", a.projectType())).getId();
             }
+            wanted.put(typeId, a.primary());
         }
-        return seeds;
-    }
-
-    private WidgetSeed aqlCount(DashboardWidgetType type, String title, int x, int y, String entity, String aql) {
-        var node = mapper.createObjectNode();
-        node.put("entity", entity);
-        node.put("aql", aql);
-        return new WidgetSeed(type, x, y, 2, 2, node.toString(), title);
-    }
-
-    /** Project dashboards show four counters across, so each takes a quarter of the row. */
-    private WidgetSeed wideCount(String title, int x, int y, String entity, String aql) {
-        var seed = aqlCount(DashboardWidgetType.AQL_COUNT, title, x, y, entity, aql);
-        return new WidgetSeed(seed.type(), x, y, 3, 2, seed.config(), title);
-    }
-
-    private WidgetSeed aqlList(int x, int y, int w, int h, String title, String entity, String aql,
-                                String sortField, String sortDir, int limit) {
-        var node = mapper.createObjectNode();
-        node.put("entity", entity);
-        node.put("aql", aql);
-        node.put("sortField", sortField);
-        node.put("sortDir", sortDir);
-        node.put("limit", limit);
-        return new WidgetSeed(DashboardWidgetType.AQL_LIST, x, y, w, h, node.toString(), title);
+        defaultRepo.deleteAll(defaultRepo.findByTemplateId(templateId));
+        defaultRepo.flush();
+        List<DashboardTemplateDefault> others = defaultRepo.findByLevel(tpl.getLevel());
+        wanted.forEach((typeId, primary) -> {
+            if (primary) {
+                others.stream().filter(o -> java.util.Objects.equals(o.getProjectTypeId(), typeId))
+                    .forEach(o -> o.setPrimary(false));
+            }
+            defaultRepo.save(new DashboardTemplateDefault(templateId, typeId, primary));
+        });
     }
 
     private Long currentUserId() {
