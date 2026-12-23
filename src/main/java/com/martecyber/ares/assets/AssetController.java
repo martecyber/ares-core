@@ -220,6 +220,20 @@ public class AssetController {
         return relSvc.listAllForAsset(id, orgScope.currentAccessibleOrgIds());
     }
 
+    @Operation(summary = "Plugin asset types", operationId = "pluginAssetTypes")
+    @GetMapping("/assets/types")
+    @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR','CLIENT_USER','CLIENT_ADMIN')")
+    public com.martecyber.ares.assets.dto.AssetTypeCatalogDto pluginAssetTypes() {
+        return new com.martecyber.ares.assets.dto.AssetTypeCatalogDto(
+            AssetTypeRegistry.pluginTypes().stream()
+                .map(t -> new com.martecyber.ares.assets.dto.AssetTypeCatalogDto.Type(t.spec().key(), t.spec().code(),
+                    t.spec().label(), t.spec().icon(), t.spec().color(), t.active(), t.spec().fields()))
+                .toList(),
+            AssetTypeRegistry.pluginLinks().stream()
+                .map(l -> new com.martecyber.ares.assets.dto.AssetTypeCatalogDto.Link(l.key(), l.label()))
+                .toList());
+    }
+
     @Operation(summary = "Link types (asset)", operationId = "linkTypesAsset")
     @GetMapping("/assets/link-types")
     @PreAuthorize("hasAnyRole('MSSP_ADMIN','MSSP_OPERATOR')")

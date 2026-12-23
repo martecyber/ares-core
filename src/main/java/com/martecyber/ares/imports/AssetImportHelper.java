@@ -120,6 +120,10 @@ public class AssetImportHelper {
         if (AssetType.HOST.equals(pa.getType())) {
             return resolveOrCreateHost(organizationId, pa);
         }
+        String canonical = com.martecyber.ares.assets.AssetTypeRegistry.canonicalIdentifier(pa.getType(), pa.getIdentifier());
+        if (!java.util.Objects.equals(canonical, pa.getIdentifier())) {
+            pa = new ParsedAsset(canonical, pa.getType(), pa.getMetadata());
+        }
         String extTool = externalIdTool(pa.getMetadata());
         String extValue = externalIdValue(pa.getMetadata());
         java.util.Optional<Asset> byExternalId = findByExternalId(organizationId, pa.getType(), extTool, extValue);
@@ -145,6 +149,9 @@ public class AssetImportHelper {
                 Map<String, Object> newParams = getParams(meta);
                 if (!newParams.isEmpty()) mergeEndpointParams(existing.get(), newParams);
                 mergeEndpointArrayFields(existing.get(), meta);
+            }
+            if (com.martecyber.ares.assets.AssetTypeRegistry.pluginType(pa.getType()) != null) {
+                refreshPluginAsset(existing.get(), stripExternalIdKeys(pa.getMetadata()));
             }
             return existing.get().getId();
         }
@@ -332,6 +339,7 @@ public class AssetImportHelper {
         } catch (Exception e) {
             a.setMetadata("{}");
         }
+        a.setDisplayName(com.martecyber.ares.assets.AssetIdentifierRules.nameFromMetadata(a.getType(), a.getMetadata()));
         OffsetDateTime now = OffsetDateTime.now();
         a.setCreatedAt(now);
         a.setUpdatedAt(now);
@@ -363,7 +371,7 @@ public class AssetImportHelper {
             .orElseThrow(() -> new IllegalArgumentException("Asset not found: " + fromId));
         Asset to = assetRepo.findById(toId)
             .orElseThrow(() -> new IllegalArgumentException("Asset not found: " + toId));
-        AssetLinkType.validate(from.getType(), linkType, to.getType());
+        com.martecyber.ares.assets.AssetTypeRegistry.validateLink(from.getType(), linkType, to.getType());
         AssetRelationship r = new AssetRelationship();
         r.setFromAssetId(fromId);
         r.setToAssetId(toId);
@@ -464,6 +472,35 @@ public class AssetImportHelper {
      * The params field has structure: {@code {"paramName": ["val1", "val2", …]}}.
      */
     @SuppressWarnings("unchecked")
+    /** A plugin type's source is the authority on its metadata, and often reports it in pieces
+     *  (one export names a resource, another adds its roles): keys that come with a value replace
+     *  the stored ones, the rest are kept. */
+    private void refreshPluginAsset(Asset asset, Map<String, Object> incoming) {
+        try {
+            Map<String, Object> meta = objectMapper.readValue(
+                asset.getMetadata() != null ? asset.getMetadata() : "{}", new com.fasterxml.jackson.core.type.TypeReference<LinkedHashMap<String, Object>>() {});
+            Map<String, Object> before = assetSnapshot(asset);
+            boolean changed = false;
+            for (Map.Entry<String, Object> e : incoming.entrySet()) {
+                Object value = e.getValue();
+                if (value == null || value.toString().isBlank() || value.equals(meta.get(e.getKey()))) continue;
+                meta.put(e.getKey(), value);
+                changed = true;
+            }
+            if (!changed) return;
+            asset.setMetadata(objectMapper.writeValueAsString(meta));
+            if (asset.getDisplayName() == null) {
+                asset.setDisplayName(com.martecyber.ares.assets.AssetIdentifierRules
+                    .nameFromMetadata(asset.getType(), asset.getMetadata()));
+            }
+            asset.setUpdatedAt(OffsetDateTime.now());
+            assetRepo.save(asset);
+            recordChange("asset", asset.getId(), "updated", before);
+        } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
+            log.warn("Could not refresh the metadata of asset {}: {}", asset.getId(), e.getMessage());
+        }
+    }
+
     private void mergeEndpointParams(Asset asset, Map<String, Object> newParams) {
         Map<String, Object> before = assetSnapshot(asset);
         try {

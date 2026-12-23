@@ -59,7 +59,11 @@ public class AssetAqlRegistry implements EntityAqlRegistry<Asset> {
         register(column("displayName", AqlFieldType.STRING, STRING_OPS, r -> r.get("displayName")));
         register(code);
         register(new ColumnAqlField<>("type", AqlFieldType.STRING, AqlFieldKind.PHYSICAL_COLUMN, STRING_OPS,
-            r -> r.get("type"), AssetType.ALL.stream().sorted().toList()));
+            r -> r.get("type"), new java.util.AbstractList<String>() {
+                // Read on demand: plugins add types after this registry is built.
+                @Override public String get(int index) { return AssetTypeRegistry.allTypeKeys().get(index); }
+                @Override public int size() { return AssetTypeRegistry.allTypeKeys().size(); }
+            }));
         ColumnAqlField<Asset> hostSubtype = new ColumnAqlField<>("hostSubtype", AqlFieldType.STRING, AqlFieldKind.PHYSICAL_COLUMN,
             STRING_OPS, r -> r.get("hostSubtype"), HostSubtype.ALL.stream().sorted().toList());
         register(hostSubtype);
@@ -179,7 +183,9 @@ public class AssetAqlRegistry implements EntityAqlRegistry<Asset> {
 
     @Override
     public Optional<AqlField<Asset>> field(String name) {
-        return Optional.ofNullable(fields.get(name));
+        AqlField<Asset> builtIn = fields.get(name);
+        if (builtIn != null) return Optional.of(builtIn);
+        return pluginFields().stream().filter(f -> f.name().equals(name)).findFirst();
     }
 
     @Override
@@ -189,6 +195,22 @@ public class AssetAqlRegistry implements EntityAqlRegistry<Asset> {
 
     @Override
     public List<AqlField<Asset>> allFields() {
-        return List.copyOf(fields.values());
+        var all = new java.util.ArrayList<>(fields.values());
+        all.addAll(pluginFields());
+        return List.copyOf(all);
+    }
+
+    /** {@code <type>.<key>} for every field a plugin type declares, computed per call. */
+    private List<AqlField<Asset>> pluginFields() {
+        List<AqlField<Asset>> out = new java.util.ArrayList<>();
+        for (var t : AssetTypeRegistry.pluginTypes()) {
+            for (var f : t.spec().fields()) {
+                String name = t.spec().key() + "." + f.key();
+                if (fields.containsKey(name)) continue;
+                out.add(new JsonbPathField<>(name, mapDataType(f.dataType()), dataTypeOperators(f.dataType()),
+                    "metadata", f.key(), f.options()));
+            }
+        }
+        return out;
     }
 }

@@ -54,8 +54,9 @@ import java.util.Set;
  * compatibility matrix to model. Widen this once the SPI has actually changed once and there's a
  * real "plugin built against an older SDK" case to support.
  *
- * <p>Plugin-to-plugin dependencies ({@link PluginManifest#dependsOn}): {@link #install} rejects a
- * plugin whose declared dependency isn't already installed+enabled, and {@link #setEnabled} /
+ * <p>Plugin-to-plugin dependencies ({@link PluginManifest#dependsOn}): {@link #install} installs,
+ * enables or (once confirmed) updates whatever is missing from the enabled repositories — see
+ * {@link PluginDependencyResolver} — while {@link #setEnabled} /
  * {@link #uninstall} reject disabling/uninstalling a plugin something else currently depends on —
  * a bare block, not an automatic cascade, so a dependency's data/registrations never disappear out
  * from under a still-enabled dependent. {@link #loadInstalledPlugins} loads in dependency order
@@ -75,6 +76,7 @@ public class PluginService {
     private final StorageService storage;
     private final String pluginsDirectory;
     private final HttpClient http;
+    private final PluginDependencyResolver resolver;
 
     // Field initializers double as the value a directly-`new`'d instance keeps (unit tests build
     // this class without Spring ever processing @Value) — Spring still overrides them from
@@ -97,6 +99,7 @@ public class PluginService {
             .connectTimeout(Duration.ofSeconds(15))
             .followRedirects(HttpClient.Redirect.NORMAL)
             .build();
+        this.resolver = new PluginDependencyResolver(repo, repoSourceRepo, repoClient, new ResolverHost());
     }
 
     public List<PluginDto> list() {
@@ -147,11 +150,16 @@ public class PluginService {
     }
 
     public InstallResult installFromUpload(MultipartFile file, Long installedBy, boolean replace) {
+        return installFromUpload(file, installedBy, replace, false);
+    }
+
+    public InstallResult installFromUpload(MultipartFile file, Long installedBy, boolean replace,
+                                           boolean updateDependencies) {
         try {
             Path tmp = Files.createTempFile("ares-plugin-upload-", ".jar");
             file.transferTo(tmp);
             try {
-                return install(tmp, "upload", null, null, null, installedBy, replace);
+                return install(tmp, "upload", null, null, null, installedBy, replace, updateDependencies);
             } finally {
                 Files.deleteIfExists(tmp);
             }
@@ -161,11 +169,12 @@ public class PluginService {
     }
 
     public InstallResult installFromMarketplace(String downloadUrl, String expectedChecksumSha256, Long installedBy, boolean replace) {
-        return installFromMarketplace(downloadUrl, expectedChecksumSha256, null, installedBy, replace);
+        return installFromMarketplace(downloadUrl, expectedChecksumSha256, null, installedBy, replace, false);
     }
 
     private InstallResult installFromMarketplace(String downloadUrl, String expectedChecksumSha256,
-                                                  Long repositorySourceId, Long installedBy, boolean replace) {
+                                                  Long repositorySourceId, Long installedBy, boolean replace,
+                                                  boolean updateDependencies) {
         try {
             Path tmp = Files.createTempFile("ares-plugin-download-", ".jar");
             try {
@@ -175,7 +184,8 @@ public class PluginService {
                     throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_ENTITY,
                         "Downloaded plugin's checksum does not match the repository index — refusing to install");
                 }
-                return install(tmp, "marketplace", downloadUrl, actualChecksum, repositorySourceId, installedBy, replace);
+                return install(tmp, "marketplace", downloadUrl, actualChecksum, repositorySourceId, installedBy, replace,
+                    updateDependencies);
             } finally {
                 Files.deleteIfExists(tmp);
             }
@@ -192,6 +202,11 @@ public class PluginService {
      *  PluginBrowseService} uses to annotate the browse list. */
     public InstallResult installFromRepository(Long repositorySourceId, String pluginId, String version,
                                                 Long installedBy, boolean replace) {
+        return installFromRepository(repositorySourceId, pluginId, version, installedBy, replace, false);
+    }
+
+    public InstallResult installFromRepository(Long repositorySourceId, String pluginId, String version,
+                                                Long installedBy, boolean replace, boolean updateDependencies) {
         PluginRepositorySource source = repoSourceRepo.findById(repositorySourceId)
             .orElseThrow(() -> NotFoundException.of("plugin repository", repositorySourceId));
         RepositoryPluginVersionsDto versions = repoClient.fetchPluginVersions(source.getBaseUrl(), pluginId, null);
@@ -207,7 +222,8 @@ public class PluginService {
         assertProductCompatible(pluginId, entry.minAresApiVersion(), entry.maxAresApiVersion(),
             entry.minAresUiVersion(), entry.maxAresUiVersion());
         String downloadUrl = repoClient.resolveDownloadUrl(source.getBaseUrl(), entry.downloadUrl());
-        return installFromMarketplace(downloadUrl, entry.checksumSha256(), repositorySourceId, installedBy, replace);
+        return installFromMarketplace(downloadUrl, entry.checksumSha256(), repositorySourceId, installedBy, replace,
+            updateDependencies);
     }
 
     /** {@code replace}: {@code false} (the normal first attempt) stops short and reports a {@link
@@ -216,7 +232,8 @@ public class PluginService {
      *  info modal or an upgrade/downgrade confirmation, then re-calls with {@code replace=true} to
      *  actually proceed (skipped entirely for "same", which has nothing useful to redo). */
     private InstallResult install(Path jarTmpFile, String source, String sourceUrl, String precomputedChecksum,
-                                   Long repositorySourceId, Long installedBy, boolean replace) {
+                                   Long repositorySourceId, Long installedBy, boolean replace,
+                                   boolean updateDependencies) {
         File jarFile = jarTmpFile.toFile();
         PluginManifest manifest;
         try {
@@ -234,21 +251,6 @@ public class PluginService {
         }
         assertProductCompatible(manifest.id(), manifest.minAresApiVersion(), manifest.maxAresApiVersion(),
             manifest.minAresUiVersion(), manifest.maxAresUiVersion());
-        for (PluginManifest.PluginDependency dependency : manifest.dependsOn()) {
-            String depId = dependency.pluginId();
-            Plugin dep = repo.findByPluginId(depId).orElse(null);
-            if (dep == null) {
-                throw new PluginDependencyException(manifest.id(), depId, false);
-            }
-            if (!dep.isEnabled()) {
-                throw new PluginDependencyException(manifest.id(), depId, true);
-            }
-            if (!PluginVersionRange.isInRange(dep.getVersion(), dependency.minVersion(), dependency.maxVersion())) {
-                throw PluginDependencyException.versionMismatch(manifest.id(), depId, dep.getVersion(),
-                    dependency.minVersion(), dependency.maxVersion());
-            }
-        }
-
         Optional<Plugin> existingOpt = repo.findByPluginId(manifest.id());
         if (existingOpt.isPresent() && !replace) {
             Plugin existing = existingOpt.get();
@@ -257,6 +259,64 @@ public class PluginService {
             return new InstallResult.VersionConflict(conflict, existing.getVersion(), manifest.version());
         }
 
+        try (PluginDependencyResolver.Plan plan = resolver.resolve(manifest)) {
+            List<InstallResult.Update> updates = plan.steps().stream()
+                .filter(step -> step.action() == PluginDependencyResolver.Action.UPDATE)
+                .map(step -> new InstallResult.Update(step.pluginId(), step.displayName(),
+                    step.installed().getVersion(), step.version()))
+                .toList();
+            if (!updates.isEmpty() && !updateDependencies) return new InstallResult.DependencyUpdates(updates);
+
+            List<PluginDto.Dependency> added = new ArrayList<>();
+            List<Runnable> undo = new ArrayList<>();
+            try {
+                for (PluginDependencyResolver.Step step : plan.steps()) added.add(apply(step, installedBy, undo));
+                return new InstallResult.Installed(commit(jarTmpFile, manifest, source, sourceUrl,
+                    precomputedChecksum, repositorySourceId, installedBy, existingOpt).withDependencies(added));
+            } catch (RuntimeException e) {
+                // Newest first, so nothing is removed while something still depends on it.
+                for (int i = undo.size() - 1; i >= 0; i--) {
+                    try { undo.get(i).run(); }
+                    catch (RuntimeException u) { log.error("Could not undo a dependency change", u); }
+                }
+                throw e;
+            }
+        }
+    }
+
+    /** Carries out one dependency step. Updates are not undone if a later step fails: the previous
+     *  JAR is already gone, and the newer version still satisfies every installed dependent. */
+    private PluginDto.Dependency apply(PluginDependencyResolver.Step step, Long installedBy, List<Runnable> undo) {
+        String action;
+        if (step.action() == PluginDependencyResolver.Action.ENABLE) {
+            Plugin p = step.installed();
+            enable(p);
+            p.setEnabled(true);
+            p.setUpdatedAt(OffsetDateTime.now());
+            repo.save(p);
+            undo.add(() -> {
+                loader.unload(p.getPluginId());
+                p.setEnabled(false);
+                repo.save(p);
+            });
+            action = "enabled";
+        } else {
+            commit(step.jar(), step.manifest(), "marketplace", step.downloadUrl(), step.checksum(),
+                step.repositorySourceId(), installedBy, Optional.ofNullable(step.installed()));
+            if (step.action() == PluginDependencyResolver.Action.INSTALL) {
+                undo.add(() -> repo.findByPluginId(step.pluginId()).ifPresent(this::deletePlugin));
+                action = "installed";
+            } else {
+                action = "updated";
+            }
+        }
+        return new PluginDto.Dependency(step.pluginId(), step.displayName(), step.version(), action);
+    }
+
+    /** Stores, loads and records one already validated JAR whose dependencies are satisfied. */
+    private PluginDto commit(Path jarTmpFile, PluginManifest manifest, String source, String sourceUrl,
+                             String precomputedChecksum, Long repositorySourceId, Long installedBy,
+                             Optional<Plugin> existingOpt) {
         String checksum;
         try {
             checksum = precomputedChecksum != null ? precomputedChecksum : sha256(jarTmpFile);
@@ -335,7 +395,32 @@ public class PluginService {
         OffsetDateTime now = OffsetDateTime.now();
         p.setInstalledAt(now);
         p.setUpdatedAt(now);
-        return new InstallResult.Installed(PluginDto.from(repo.save(p)));
+        PluginDto saved = PluginDto.from(repo.save(p));
+        if (existingOpt.isPresent()) reloadDependents(manifest.id());
+        return saved;
+    }
+
+    /** After {@code pluginId} was replaced, everything depending on it (directly or not) is still
+     *  linked to its previous classes and registries: drop them and load the enabled ones again. */
+    private void reloadDependents(String pluginId) {
+        Set<String> affected = new java.util.LinkedHashSet<>(List.of(pluginId));
+        List<Plugin> dependents = new ArrayList<>();
+        for (Plugin p : topologicalOrder(repo.findAll())) {
+            if (affected.contains(p.getPluginId())) continue;
+            if (p.getDependsOn().stream().anyMatch(d -> affected.contains(d.pluginId()))) {
+                affected.add(p.getPluginId());
+                dependents.add(p);
+            }
+        }
+        dependents.forEach(p -> loader.invalidate(p.getPluginId()));
+        for (Plugin p : dependents) {
+            if (!p.isEnabled()) continue;
+            try {
+                enable(p);
+            } catch (RuntimeException e) {
+                log.error("Plugin '{}' could not be reloaded after '{}' changed: {}", p.getPluginId(), pluginId, e.getMessage(), e);
+            }
+        }
     }
 
     public PluginDto setEnabled(Long id, boolean enabled) {
@@ -351,22 +436,7 @@ public class PluginService {
                             + (dep == null ? "not installed" : "disabled") + " — enable that first");
                 }
             }
-            File jar = jarFile(p.getFilename());
-            try {
-                ensureLocalCopy(jar, p.getFilename());
-            } catch (IOException | RuntimeException e) {
-                // A missing JAR (local cache wiped AND nothing in storage) used to surface here as
-                // an anonymous 500. It is a state the admin can act on, so say so.
-                throw new ResponseStatusException(HttpStatus.CONFLICT,
-                    "Cannot enable '" + p.getPluginId() + "': its JAR (" + p.getFilename() + ") is missing from "
-                        + "the plugins directory and could not be restored from storage — uninstall and reinstall "
-                        + "the plugin. (" + e.getMessage() + ")");
-            }
-            try {
-                loader.load(loader.readManifest(jar), jar);
-            } catch (IOException e) {
-                throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not read plugin.json: " + e.getMessage());
-            }
+            enable(p);
         } else {
             assertNoDependents(p.getPluginId(), "disable");
             loader.unload(p.getPluginId());
@@ -374,6 +444,26 @@ public class PluginService {
         p.setEnabled(enabled);
         p.setUpdatedAt(OffsetDateTime.now());
         return PluginDto.from(repo.save(p));
+    }
+
+    /** Loads an installed plugin's classes, restoring its JAR from storage if needed. */
+    private void enable(Plugin p) {
+        File jar = jarFile(p.getFilename());
+        try {
+            ensureLocalCopy(jar, p.getFilename());
+        } catch (IOException | RuntimeException e) {
+            // A missing JAR (local cache wiped AND nothing in storage) used to surface here as
+            // an anonymous 500. It is a state the admin can act on, so say so.
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                "Cannot enable '" + p.getPluginId() + "': its JAR (" + p.getFilename() + ") is missing from "
+                    + "the plugins directory and could not be restored from storage — uninstall and reinstall "
+                    + "the plugin. (" + e.getMessage() + ")");
+        }
+        try {
+            loader.load(loader.readManifest(jar), jar);
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Could not read plugin.json: " + e.getMessage());
+        }
     }
 
     /** Removes the plugin immediately — its integration type stops being offered right away
@@ -443,6 +533,46 @@ public class PluginService {
         if (min != null) return ">= " + min;
         if (max != null) return "<= " + max;
         return "any version";
+    }
+
+    private class ResolverHost implements PluginDependencyResolver.Host {
+        @Override
+        public Path fetch(String downloadUrl, String expectedChecksumSha256) throws IOException {
+            Path tmp = Files.createTempFile("ares-plugin-dependency-", ".jar");
+            try {
+                download(downloadUrl, tmp);
+                if (expectedChecksumSha256 != null && !expectedChecksumSha256.equalsIgnoreCase(sha256(tmp))) {
+                    throw new IOException("checksum does not match the repository index");
+                }
+                return tmp;
+            } catch (IOException e) {
+                Files.deleteIfExists(tmp);
+                throw e;
+            }
+        }
+
+        @Override
+        public PluginManifest readManifest(Path jar) throws IOException {
+            PluginManifest manifest = loader.readManifest(jar.toFile());
+            if (!SUPPORTED_SDK_VERSION.equals(manifest.sdkVersion())) {
+                throw new IOException("it targets SDK version " + manifest.sdkVersion());
+            }
+            assertProductCompatible(manifest.id(), manifest.minAresApiVersion(), manifest.maxAresApiVersion(),
+                manifest.minAresUiVersion(), manifest.maxAresUiVersion());
+            return manifest;
+        }
+
+        @Override
+        public boolean isInstallable(RepositoryPluginVersionsDto.Version v) {
+            return SUPPORTED_SDK_VERSION.equals(v.sdkVersion())
+                && PluginVersionRange.isInRange(apiVersion, v.minAresApiVersion(), v.maxAresApiVersion())
+                && PluginVersionRange.isInRange(uiVersion, v.minAresUiVersion(), v.maxAresUiVersion());
+        }
+
+        @Override
+        public String instanceVersions() {
+            return "ares-core " + apiVersion + ", ares-ui " + uiVersion;
+        }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────

@@ -85,6 +85,13 @@ public class AssetScopeClassifier {
         AssetLinkType.WEBAPP_SERVICE   // service in scope → webapp that runs on it
     );
 
+    /** The built-in links of one direction plus the plugin ones that propagate that way. */
+    private static Set<String> propagating(Set<String> builtIn, boolean forward) {
+        Set<String> out = new HashSet<>(builtIn);
+        out.addAll(com.martecyber.ares.assets.AssetTypeRegistry.propagatingLinks(forward));
+        return out;
+    }
+
     private final ProjectRepository            projectRepo;
     private final ProjectScopeEntryRepository  scopeRepo;
     private final ProjectAssetAccessRepository accessRepo;
@@ -133,15 +140,17 @@ public class AssetScopeClassifier {
         // so that technology tags, system mappings, etc. do not inherit scope automatically.
         List<AssetRelationship> rels = relRepo.findByProjectId(projectId);
         Map<Long, Set<Long>> adj = new HashMap<>();
+        Set<String> forward = propagating(FORWARD_PROPAGATE, true);
+        Set<String> reverse = propagating(REVERSE_PROPAGATE, false);
         for (AssetRelationship r : rels) {
             Long from = r.getFromAssetId();
             Long to   = r.getToAssetId();
             if (!assetIds.contains(from) || !assetIds.contains(to)) continue;
             String type = r.getType();
-            if (FORWARD_PROPAGATE.contains(type)) {
+            if (forward.contains(type)) {
                 adj.computeIfAbsent(from, k -> new HashSet<>()).add(to);
             }
-            if (REVERSE_PROPAGATE.contains(type)) {
+            if (reverse.contains(type)) {
                 adj.computeIfAbsent(to, k -> new HashSet<>()).add(from);
             }
         }
@@ -379,6 +388,8 @@ public class AssetScopeClassifier {
 
         // One-hop propagation sources: relationships through which scope can arrive at this asset
         List<ScopePropagationSourceDto> sources = new ArrayList<>();
+        Set<String> forward = propagating(FORWARD_PROPAGATE, true);
+        Set<String> reverse = propagating(REVERSE_PROPAGATE, false);
         for (AssetRelationship r : rels) {
             Long from = r.getFromAssetId(), to = r.getToAssetId();
             if (!assetIds.contains(from) || !assetIds.contains(to)) continue;
@@ -386,9 +397,9 @@ public class AssetScopeClassifier {
 
             Long sourceId = null;
             String direction = null;
-            if (FORWARD_PROPAGATE.contains(type) && to.equals(assetId)) {
+            if (forward.contains(type) && to.equals(assetId)) {
                 sourceId = from; direction = "forward";
-            } else if (REVERSE_PROPAGATE.contains(type) && from.equals(assetId)) {
+            } else if (reverse.contains(type) && from.equals(assetId)) {
                 sourceId = to; direction = "reverse";
             }
             if (sourceId == null) continue;

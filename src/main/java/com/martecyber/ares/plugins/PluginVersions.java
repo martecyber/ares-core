@@ -10,8 +10,8 @@ package com.martecyber.ares.plugins;
  * core dot-segment by dot-segment (a missing or non-numeric segment counts as {@code 0}), and —
  * only when the numeric cores are equal — falls back to the standard semver rule that a version
  * with no suffix outranks one with a suffix (a release beats any of its own prereleases), then
- * plain lexicographic suffix comparison as a last resort (enough to order {@code -beta1} before
- * {@code -beta2}; not a full implementation of semver's dotted-prerelease-identifier comparison
+ * suffix comparison with digit runs read as numbers as a last resort (enough to order {@code -beta9}
+ * before {@code -beta10}; not a full implementation of semver's dotted-prerelease-identifier comparison
  * rules for every exotic suffix scheme).
  */
 final class PluginVersions {
@@ -32,7 +32,26 @@ final class PluginVersions {
         if (suffixA == null && suffixB == null) return 0;
         if (suffixA == null) return 1;
         if (suffixB == null) return -1;
-        return suffixA.compareTo(suffixB);
+        return compareSuffix(suffixA, suffixB);
+    }
+
+    private static final java.util.regex.Pattern CHUNK = java.util.regex.Pattern.compile("\\d+|\\D+");
+
+    /** Like a plain string comparison, except digit runs compare as numbers (beta9 &lt; beta10). */
+    private static int compareSuffix(String a, String b) {
+        java.util.regex.Matcher ma = CHUNK.matcher(a);
+        java.util.regex.Matcher mb = CHUNK.matcher(b);
+        while (true) {
+            boolean hasA = ma.find();
+            boolean hasB = mb.find();
+            if (!hasA || !hasB) return Boolean.compare(hasA, hasB);
+            String x = ma.group();
+            String y = mb.group();
+            int c = Character.isDigit(x.charAt(0)) && Character.isDigit(y.charAt(0))
+                ? new java.math.BigInteger(x).compareTo(new java.math.BigInteger(y))
+                : x.compareTo(y);
+            if (c != 0) return c;
+        }
     }
 
     private static int compareCore(String a, String b) {

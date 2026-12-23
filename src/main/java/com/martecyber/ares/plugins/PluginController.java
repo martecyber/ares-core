@@ -51,8 +51,9 @@ public class PluginController {
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public ResponseEntity<?> upload(@RequestParam("file") MultipartFile file,
                                      @RequestParam(defaultValue = "false") boolean replace,
+                                     @RequestParam(defaultValue = "false") boolean updateDependencies,
                                      Authentication auth) {
-        return toResponse(service.installFromUpload(file, currentUserId(auth), replace));
+        return toResponse(service.installFromUpload(file, currentUserId(auth), replace, updateDependencies));
     }
 
     @Operation(summary = "Set enabled (plugin)", operationId = "setEnabledPlugin")
@@ -112,20 +113,22 @@ public class PluginController {
         return browseService.browseVersions(repositoryId, pluginId);
     }
 
-    public record InstallFromRepositoryRequest(Long repositoryId, String pluginId, String version, boolean replace) {}
+    public record InstallFromRepositoryRequest(Long repositoryId, String pluginId, String version, boolean replace,
+                                               boolean updateDependencies) {}
 
     /** Same {@code replace} contract as {@link #upload} — see its own doc comment. */
     @Operation(summary = "Install from repository", operationId = "installFromRepository")
     @PostMapping("/install")
     public ResponseEntity<?> installFromRepository(@Valid @RequestBody InstallFromRepositoryRequest req, Authentication auth) {
         return toResponse(service.installFromRepository(req.repositoryId(), req.pluginId(), req.version(),
-            currentUserId(auth), req.replace()));
+            currentUserId(auth), req.replace(), req.updateDependencies()));
     }
 
     private static ResponseEntity<?> toResponse(InstallResult result) {
         return switch (result) {
             case InstallResult.Installed r -> ResponseEntity.status(HttpStatus.CREATED).body(r.plugin());
             case InstallResult.VersionConflict c -> ResponseEntity.status(HttpStatus.CONFLICT).body(c);
+            case InstallResult.DependencyUpdates u -> ResponseEntity.status(HttpStatus.CONFLICT).body(u);
         };
     }
 

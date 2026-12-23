@@ -208,18 +208,18 @@ class DashboardServiceTest {
         verify(widgetRepo, times(2)).save(any());
     }
 
-    /** BH_H1 has no defaults of its own, so it takes BH's; a type with none at all takes the general ones. */
+    /** A child type with no defaults of its own takes its parent's; a type with none at all takes the general ones. */
     @Test
     void projectDefaultsComeFromTheTypeThenItsParentThenTheGeneralOnes() {
         template(10L, DashboardLevel.PROJECT, "Overview");
-        template(11L, DashboardLevel.PROJECT, "Bug bounty");
+        template(11L, DashboardLevel.PROJECT, "Specialised");
         when(defaultRepo.findByLevel(DashboardLevel.PROJECT)).thenReturn(List.of(
             new DashboardTemplateDefault(10L, null, true), new DashboardTemplateDefault(11L, 17L, true)));
         project(9L, 21L, 17L);
         when(typeRepo.findById(17L)).thenReturn(Optional.of(new ProjectType()));
         project(8L, 22L, null);
 
-        assertEquals(List.of("Bug bounty"), service.list(DashboardLevel.PROJECT, 9L).stream().map(r -> r.name()).toList());
+        assertEquals(List.of("Specialised"), service.list(DashboardLevel.PROJECT, 9L).stream().map(r -> r.name()).toList());
         assertEquals(List.of("Overview"), service.list(DashboardLevel.PROJECT, 8L).stream().map(r -> r.name()).toList());
     }
 

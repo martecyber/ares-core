@@ -61,7 +61,8 @@ class PluginLoaderTest {
         PluginLoader loader = new PluginLoader(context, actionRegistry, integrationService,
             mock(RequestMappingHandlerMapping.class), mock(JdbcTemplate.class), mock(ImportService.class),
             mock(AgentToolSpecRegistry.class), mock(com.martecyber.ares.detections.DetectionUrlReferenceExtractor.class),
-            mock(com.martecyber.ares.detections.DetectionRemoteSyncService.class));
+            mock(com.martecyber.ares.detections.DetectionRemoteSyncService.class),
+            mock(com.martecyber.ares.assets.PluginAssetCatalogService.class));
 
         File jar = buildFixtureJar(tempDir, "v1", "test-plugin-type");
         loader.load(loader.readManifest(jar), jar);
@@ -102,7 +103,8 @@ class PluginLoaderTest {
         PluginLoader loader = new PluginLoader(context, actionRegistry, integrationService,
             mock(RequestMappingHandlerMapping.class), mock(JdbcTemplate.class), mock(ImportService.class),
             mock(AgentToolSpecRegistry.class), mock(com.martecyber.ares.detections.DetectionUrlReferenceExtractor.class),
-            mock(com.martecyber.ares.detections.DetectionRemoteSyncService.class));
+            mock(com.martecyber.ares.detections.DetectionRemoteSyncService.class),
+            mock(com.martecyber.ares.assets.PluginAssetCatalogService.class));
 
         File v1 = buildFixtureJar(tempDir.resolve("v1"), "v1", "test-plugin-type-v1");
         File v2 = buildFixtureJar(tempDir.resolve("v2"), "v2", "test-plugin-type-v2");
@@ -131,7 +133,8 @@ class PluginLoaderTest {
             mock(IntegrationService.class), mock(RequestMappingHandlerMapping.class),
             mock(JdbcTemplate.class), mock(ImportService.class), registry,
             mock(com.martecyber.ares.detections.DetectionUrlReferenceExtractor.class),
-            mock(com.martecyber.ares.detections.DetectionRemoteSyncService.class));
+            mock(com.martecyber.ares.detections.DetectionRemoteSyncService.class),
+            mock(com.martecyber.ares.assets.PluginAssetCatalogService.class));
 
         File jarFile = tempDir.resolve("fixture-agent-tool-plugin.jar").toFile();
         try (JarOutputStream jar = new JarOutputStream(new FileOutputStream(jarFile))) {

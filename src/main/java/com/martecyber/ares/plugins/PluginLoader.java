@@ -1,5 +1,10 @@
 package com.martecyber.ares.plugins;
 
+import com.martecyber.ares.assets.AssetTypeProvider;
+import com.martecyber.ares.assets.AssetTypeSpec;
+import com.martecyber.ares.assets.AssetLinkSpec;
+import com.martecyber.ares.assets.AssetTypeRegistry;
+import com.martecyber.ares.assets.PluginAssetCatalogService;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.martecyber.ares.agents.tasks.AgentToolSpec;
@@ -161,6 +166,7 @@ public class PluginLoader {
     private final AgentToolSpecRegistry agentToolSpecRegistry;
     private final DetectionUrlReferenceExtractor urlReferenceExtractor;
     private final DetectionRemoteSyncService remoteSyncService;
+    private final PluginAssetCatalogService assetCatalog;
 
     private final Map<String, LoadedPlugin> loaded = new ConcurrentHashMap<>();
     /** Suffixes every Spring bean name registered below, so replacing a plugin never collides
@@ -204,14 +210,18 @@ public class PluginLoader {
                                  List<AgentToolSpec> agentToolSpecs,
                                  List<DetectionUrlReferenceParser> urlReferenceParsers,
                                  List<DetectionStatusSyncHandler> statusSyncHandlers,
-                                 PluginLifecycle lifecycle) {}
+                                 PluginLifecycle lifecycle,
+                                 List<AssetTypeSpec> assetTypes,
+                                 List<AssetLinkSpec> assetLinks) {}
 
     public PluginLoader(ConfigurableApplicationContext applicationContext, IntegrationActionRegistry actionRegistry,
                          IntegrationService integrationService, RequestMappingHandlerMapping requestMappingHandlerMapping,
                          JdbcTemplate jdbcTemplate, ImportService importService,
                          AgentToolSpecRegistry agentToolSpecRegistry,
                          DetectionUrlReferenceExtractor urlReferenceExtractor,
-                         DetectionRemoteSyncService remoteSyncService) {
+                         DetectionRemoteSyncService remoteSyncService,
+                         PluginAssetCatalogService assetCatalog) {
+        this.assetCatalog = assetCatalog;
         this.remoteSyncService = remoteSyncService;
         this.applicationContext = applicationContext;
         this.actionRegistry = actionRegistry;
@@ -292,6 +302,14 @@ public class PluginLoader {
         }
     }
 
+    /** Drops the cached classes of an installed plugin without touching its data (no {@link
+     *  PluginLifecycle#onForget}), so the next {@link #load} builds it again — needed when a plugin
+     *  it depends on is replaced, since it is still linked to that one's previous classes. */
+    public synchronized void invalidate(String pluginId) {
+        LoadedPlugin lp = loaded.remove(pluginId);
+        if (lp != null) unregisterEverything(pluginId, lp);
+    }
+
     public boolean isLoaded(String pluginId) {
         return loaded.containsKey(pluginId);
     }
@@ -299,6 +317,10 @@ public class PluginLoader {
     // ── register/unregister everything a LoadedPlugin contributed ─────────────────
 
     private void registerEverything(String pluginId, LoadedPlugin lp) {
+        // First, so the types exist before anything of this plugin's can create an asset.
+        if (!lp.assetTypes().isEmpty() || !lp.assetLinks().isEmpty()) {
+            assetCatalog.register(pluginId, lp.assetTypes(), lp.assetLinks());
+        }
         for (IntegrationActionHandler handler : lp.handlers()) {
             if (!actionRegistry.isRegistered(handler.integrationType())) {
                 actionRegistry.registerLate(handler);
@@ -335,6 +357,7 @@ public class PluginLoader {
     }
 
     private void unregisterEverything(String pluginId, LoadedPlugin lp) {
+        assetCatalog.deactivate(pluginId);
         for (IntegrationActionHandler handler : lp.handlers()) {
             actionRegistry.unregister(handler.integrationType());
         }
@@ -433,6 +456,18 @@ public class PluginLoader {
                 componentCount++;
                 log.info("Plugin '{}': registered internal component {}", pluginId, componentClass.getName());
             }
+
+            // Asset types: checked now, so a clashing declaration rejects the plugin before
+            // anything of a previously loaded version is replaced.
+            List<AssetTypeSpec> assetTypes = new ArrayList<>();
+            List<AssetLinkSpec> assetLinks = new ArrayList<>();
+            for (String className : classLoader.readOwnServiceFile(AssetTypeProvider.class.getName())) {
+                Class<?> providerClass = Class.forName(className, false, classLoader);
+                AssetTypeProvider provider = (AssetTypeProvider) beanFactory.createBean(providerClass);
+                assetTypes.addAll(provider.assetTypes());
+                assetLinks.addAll(provider.assetLinks());
+            }
+            AssetTypeRegistry.prepare(pluginId, assetTypes, assetLinks);
 
             // 2) Core-defined SPIs — createBean() runs the exact same lifecycle a @Component picked
             // up by classpath scan gets at startup — constructor autowiring against already-
@@ -573,12 +608,13 @@ public class PluginLoader {
 
             if (handlers.isEmpty() && clients.isEmpty() && ownRegistries.isEmpty() && componentCount == 0
                     && contributions.isEmpty() && controllerMappings.isEmpty() && importParsers.isEmpty()
-                    && agentToolSpecs.isEmpty() && urlReferenceParsers.isEmpty() && statusSyncHandlers.isEmpty()) {
+                    && agentToolSpecs.isEmpty() && urlReferenceParsers.isEmpty() && statusSyncHandlers.isEmpty()
+                    && assetTypes.isEmpty()) {
                 log.warn("Plugin '{}': JAR loaded but declares no known META-INF/services entries", pluginId);
             }
             return new LoadedPlugin(classLoader, handlers, clients, manifest.providesExtensionPoints(),
                 ownRegistries, contributions, controllerMappings, importParsers, agentToolSpecs, urlReferenceParsers,
-                statusSyncHandlers, lifecycle);
+                statusSyncHandlers, lifecycle, assetTypes, assetLinks);
         } catch (Exception e) {
             throw new IllegalStateException("Failed to load plugin '" + pluginId + "': " + e.getMessage(), e);
         } finally {

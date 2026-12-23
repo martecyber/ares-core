@@ -290,6 +290,7 @@ public class ProjectController {
 
         boolean existed = assetRepo.findByOrganizationIdAndTypeAndIdentifier(
             project.getOrganizationId(), req.type(), identifier).isPresent();
+        if (!existed) com.martecyber.ares.assets.AssetTypeRegistry.requireCreatable(req.type());
 
         Long assetId = assetHelper.resolveOrCreate(project.getOrganizationId(),
             new ParsedAsset(identifier, req.type(), req.metadata() != null ? req.metadata() : Map.of()));

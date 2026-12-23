@@ -497,7 +497,7 @@ public class AssetService {
         String slug = orgRepo.findById(organizationId)
             .map(o -> com.martecyber.ares.common.EntityCodes.orgPrefix(o.getSlug()))
             .orElse("ORG");
-        String typeCode = AssetType.typeCode(type);
+        String typeCode = AssetTypeRegistry.typeCode(type);
         long n = repo.maxCodeSequenceByOrgAndType(organizationId, type) + 1;
         return slug + "-" + typeCode + "-" + n;
     }
@@ -524,6 +524,7 @@ public class AssetService {
                         String hostSubtype, List<String> hostnames, String displayName) {
         orgScope.assertOrgAccess(currentAuth(), organizationId);
         identifier = AssetIdentifierRules.normalize(type, identifier);
+        AssetTypeRegistry.requireCreatable(type);
         assertNoDuplicate(organizationId, type, identifier, null);
         if (code == null || code.isBlank()) code = generateCode(organizationId, type);
         Asset a = new Asset();
@@ -533,6 +534,7 @@ public class AssetService {
         a.setIdentifier(identifier);
         a.setMetadata(AssetIdentifierRules.normalizeMetadata(metadata));
         a.setDisplayName(AssetIdentifierRules.normalizeDisplayName(displayName));
+        if (a.getDisplayName() == null) a.setDisplayName(AssetIdentifierRules.nameFromMetadata(type, a.getMetadata()));
         if (AssetType.HOST.equals(type)) {
             a.setHostSubtype(hostSubtype != null && HostSubtype.ALL.contains(hostSubtype) ? hostSubtype : HostSubtype.UNKNOWN);
             // A manually-created host always has an explicit, required identifier — pin it,

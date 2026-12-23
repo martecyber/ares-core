@@ -96,42 +96,42 @@ class PluginServiceTest {
     void installFromUploadRejectsAMissingDependency() throws Exception {
         when(loader.readManifest(any(File.class))).thenReturn(
             new PluginManifest("hackerone", "1.0.0", "HackerOne", "Acme", "MIT", null, "1", null, null,
-                List.of(dependency("bughunting")), List.of(), List.of(), null, null, null, null));
-        when(repo.findByPluginId("bughunting")).thenReturn(Optional.empty());
+                List.of(dependency("base-plugin")), List.of(), List.of(), null, null, null, null));
+        when(repo.findByPluginId("base-plugin")).thenReturn(Optional.empty());
 
         var ex = assertThrows(PluginDependencyException.class, () -> service.installFromUpload(jarFile(), 7L, false));
         assertEquals("hackerone", ex.getPluginId());
-        assertEquals("bughunting", ex.getDependencyId());
+        assertEquals("base-plugin", ex.getDependencyId());
         assertFalse(ex.isDisabled());
         verify(loader, never()).install(any(), any());
     }
 
     @Test
-    void installFromUploadRejectsADisabledDependency() throws Exception {
+    void installFromUploadRejectsADisabledDependencyThatCannotBeEnabled() throws Exception {
         when(loader.readManifest(any(File.class))).thenReturn(
             new PluginManifest("hackerone", "1.0.0", "HackerOne", "Acme", "MIT", null, "1", null, null,
-                List.of(dependency("bughunting")), List.of(), List.of(), null, null, null, null));
-        Plugin base = installedPlugin("bughunting", "1.0.0");
+                List.of(dependency("base-plugin")), List.of(), List.of(), null, null, null, null));
+        Plugin base = installedPlugin("base-plugin", "1.0.0");
         base.setEnabled(false);
-        when(repo.findByPluginId("bughunting")).thenReturn(Optional.of(base));
+        when(repo.findByPluginId("base-plugin")).thenReturn(Optional.of(base));
 
-        var ex = assertThrows(PluginDependencyException.class, () -> service.installFromUpload(jarFile(), 7L, false));
-        assertEquals("hackerone", ex.getPluginId());
-        assertEquals("bughunting", ex.getDependencyId());
-        assertTrue(ex.isDisabled());
+        // A disabled dependency is enabled on the way; this one has lost its JAR, so it can't be.
+        var ex = assertThrows(ResponseStatusException.class, () -> service.installFromUpload(jarFile(), 7L, false));
+        assertTrue(ex.getReason().contains("Cannot enable 'base-plugin'"), ex.getReason());
         verify(loader, never()).install(any(), any());
+        assertFalse(base.isEnabled());
     }
 
     @Test
     void installFromUploadRejectsADependencyInstalledOutsideTheDeclaredVersionRange() throws Exception {
         when(loader.readManifest(any(File.class))).thenReturn(
             new PluginManifest("hackerone", "1.0.0", "HackerOne", "Acme", "MIT", null, "1", null, null,
-                List.of(new PluginManifest.PluginDependency("bughunting", "2.0.0", null)), List.of(), List.of(), null, null, null, null));
-        when(repo.findByPluginId("bughunting")).thenReturn(Optional.of(installedPlugin("bughunting", "1.0.0")));
+                List.of(new PluginManifest.PluginDependency("base-plugin", "2.0.0", null)), List.of(), List.of(), null, null, null, null));
+        when(repo.findByPluginId("base-plugin")).thenReturn(Optional.of(installedPlugin("base-plugin", "1.0.0")));
 
         var ex = assertThrows(PluginDependencyException.class, () -> service.installFromUpload(jarFile(), 7L, false));
         assertEquals("hackerone", ex.getPluginId());
-        assertEquals("bughunting", ex.getDependencyId());
+        assertEquals("base-plugin", ex.getDependencyId());
         assertTrue(ex.getMessage().contains("1.0.0"));
         verify(loader, never()).install(any(), any());
     }
@@ -140,8 +140,8 @@ class PluginServiceTest {
     void installFromUploadSucceedsWhenTheDependencyIsInstalledAndEnabled() throws Exception {
         when(loader.readManifest(any(File.class))).thenReturn(
             new PluginManifest("hackerone", "1.0.0", "HackerOne", "Acme", "MIT", null, "1", null, null,
-                List.of(dependency("bughunting")), List.of(), List.of(), null, null, null, null));
-        when(repo.findByPluginId("bughunting")).thenReturn(Optional.of(installedPlugin("bughunting", "1.0.0")));
+                List.of(dependency("base-plugin")), List.of(), List.of(), null, null, null, null));
+        when(repo.findByPluginId("base-plugin")).thenReturn(Optional.of(installedPlugin("base-plugin", "1.0.0")));
         when(repo.findByPluginId("hackerone")).thenReturn(Optional.empty());
 
         var result = service.installFromUpload(jarFile(), 7L, false);
@@ -295,13 +295,13 @@ class PluginServiceTest {
     @Test
     void uninstallIsBlockedWhileAnotherInstalledPluginDependsOnIt() {
         Plugin base = new Plugin();
-        base.setPluginId("bughunting");
+        base.setPluginId("base-plugin");
         base.setFilename("bughunting-1.0.0.jar");
         base.setEnabled(true);
         when(repo.findById(1L)).thenReturn(Optional.of(base));
         Plugin dependent = new Plugin();
         dependent.setPluginId("hackerone");
-        dependent.setDependsOn(List.of(dependency("bughunting")));
+        dependent.setDependsOn(List.of(dependency("base-plugin")));
         when(repo.findAll()).thenReturn(List.of(base, dependent));
 
         var ex = assertThrows(ResponseStatusException.class, () -> service.uninstall(1L));
@@ -313,13 +313,13 @@ class PluginServiceTest {
     @Test
     void setEnabledFalseIsBlockedWhileAnotherInstalledPluginDependsOnIt() {
         Plugin base = new Plugin();
-        base.setPluginId("bughunting");
+        base.setPluginId("base-plugin");
         base.setFilename("bughunting-1.0.0.jar");
         base.setEnabled(true);
         when(repo.findById(1L)).thenReturn(Optional.of(base));
         Plugin dependent = new Plugin();
         dependent.setPluginId("hackerone");
-        dependent.setDependsOn(List.of(dependency("bughunting")));
+        dependent.setDependsOn(List.of(dependency("base-plugin")));
         when(repo.findAll()).thenReturn(List.of(base, dependent));
 
         var ex = assertThrows(ResponseStatusException.class, () -> service.setEnabled(1L, false));

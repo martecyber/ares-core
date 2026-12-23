@@ -204,7 +204,7 @@ public class AssetRelationshipService {
             throw new IllegalArgumentException(
                 "Link type '" + req.linkType() + "' is computed automatically and cannot be created manually");
         }
-        AssetLinkType.validate(from.getType(), req.linkType(), to.getType());
+        AssetTypeRegistry.validateLink(from.getType(), req.linkType(), to.getType());
 
         var existing = repo.findById(new AssetRelationshipId(fromAssetId, req.toAssetId(), req.linkType()));
         if (existing.isPresent()) return AssetRelationshipDto.from(existing.get());
@@ -220,7 +220,7 @@ public class AssetRelationshipService {
     /** The full link matrix, for clients building a "create relationship" form. */
     public List<com.martecyber.ares.assets.dto.AssetLinkTypeDto> linkTypes() {
         List<com.martecyber.ares.assets.dto.AssetLinkTypeDto> out = new java.util.ArrayList<>();
-        AssetLinkType.matrix().forEach((fromType, byLink) -> byLink.forEach((linkType, toTypes) ->
+        AssetTypeRegistry.linkMatrix().forEach((fromType, byLink) -> byLink.forEach((linkType, toTypes) ->
             out.add(new com.martecyber.ares.assets.dto.AssetLinkTypeDto(
                 linkType, fromType, toTypes.stream().sorted().toList(),
                 !AssetLinkType.AUTO_COMPUTED.contains(linkType)))));
@@ -240,7 +240,7 @@ public class AssetRelationshipService {
             .orElseThrow(() -> NotFoundException.of("asset", fromAssetId));
         Asset to = assets.findById(toAssetId)
             .orElseThrow(() -> NotFoundException.of("asset", toAssetId));
-        AssetLinkType.validate(from.getType(), linkType, to.getType());
+        AssetTypeRegistry.validateLink(from.getType(), linkType, to.getType());
         AssetRelationship r = new AssetRelationship();
         r.setFromAssetId(fromAssetId);
         r.setToAssetId(toAssetId);

@@ -464,7 +464,7 @@ public class ImportService {
             // Process asset links declared by parsers (host→interface→ip→service chains, etc.)
             for (ParsedAssetLink link : parsed.getLinks()) {
                 try {
-                    String[] expected = AssetLinkType.expectedTypes(link.getLinkType());
+                    String[] expected = com.martecyber.ares.assets.AssetTypeRegistry.expectedTypes(link.getLinkType());
                     Long fromId = resolveLinkEndpoint(link.getFromIdentifier(),
                         expected != null ? expected[0] : null, assetIdByIdentifierAndType, assetIdByIdentifier);
                     Long toId   = resolveLinkEndpoint(link.getToIdentifier(),
@@ -705,7 +705,7 @@ public class ImportService {
 
             for (ParsedAssetLink link : parsed.getLinks()) {
                 try {
-                    String[] expected = AssetLinkType.expectedTypes(link.getLinkType());
+                    String[] expected = com.martecyber.ares.assets.AssetTypeRegistry.expectedTypes(link.getLinkType());
                     Long fromId = resolveLinkEndpoint(link.getFromIdentifier(),
                         expected != null ? expected[0] : null, assetIdByIdentifierAndType, assetIdByIdentifier);
                     Long toId   = resolveLinkEndpoint(link.getToIdentifier(),

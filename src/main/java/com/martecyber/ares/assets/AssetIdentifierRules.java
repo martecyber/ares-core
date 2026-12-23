@@ -36,10 +36,10 @@ public final class AssetIdentifierRules {
 
     private AssetIdentifierRules() {}
 
-    /** Throws unless {@code type} is one of {@link AssetType#ALL}. */
+    /** Throws unless {@code type} is a built-in or plugin asset type. */
     public static void requireKnownType(String type) {
         if (type == null || type.isBlank()) throw new IllegalArgumentException("Asset type is required");
-        if (!AssetType.ALL.contains(type)) throw new IllegalArgumentException("Unknown asset type '" + type + "'");
+        if (!AssetTypeRegistry.isKnown(type)) throw new IllegalArgumentException("Unknown asset type '" + type + "'");
     }
 
     /** Validates {@code identifier} for {@code type} and returns its canonical form. */
@@ -57,7 +57,7 @@ public final class AssetIdentifierRules {
             case AssetType.SERVICE         -> service(v);
             case AssetType.WEB_APPLICATION,
                  AssetType.WEB_ENDPOINT    -> url(v);
-            default                        -> v; // free-form names (host, technology, person, …)
+            default                        -> AssetTypeRegistry.canonicalIdentifier(type, v); // free-form
         };
         int max = maxLength(type);
         if (out.length() > max) {
@@ -110,7 +110,22 @@ public final class AssetIdentifierRules {
 
     /** Manual-entry length limit for {@code type}. */
     public static int maxLength(String type) {
+        if (AssetTypeRegistry.pluginType(type) != null) return AssetTypeRegistry.PLUGIN_IDENTIFIER_MAX_LENGTH;
         return AssetType.TEXT_DATA.equals(type) ? TEXT_DATA_MAX_LENGTH : MAX_LENGTH;
+    }
+
+    /** The display name a plugin type takes from its metadata on creation, or null. */
+    public static String nameFromMetadata(String type, String metadata) {
+        var t = AssetTypeRegistry.pluginType(type);
+        if (t == null || t.spec().nameMetadataKey() == null || metadata == null) return null;
+        try {
+            String name = JSON.readTree(metadata).path(t.spec().nameMetadataKey()).asText("").trim();
+            name = name.replaceAll("\\p{Cntrl}", " ");
+            if (name.isEmpty()) return null;
+            return name.length() > DISPLAY_NAME_MAX_LENGTH ? name.substring(0, DISPLAY_NAME_MAX_LENGTH) : name;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static String ip(String v) {

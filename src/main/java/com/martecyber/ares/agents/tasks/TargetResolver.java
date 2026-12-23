@@ -243,7 +243,7 @@ public class TargetResolver {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "asset_aql selector requires 'aql'");
         }
         List<String> validTypes = assetTypes == null ? List.of()
-            : assetTypes.stream().filter(AssetType.ALL::contains).distinct().toList();
+            : assetTypes.stream().filter(com.martecyber.ares.assets.AssetTypeRegistry::isKnown).distinct().toList();
         String composed = validTypes.isEmpty() ? aql
             : "(" + aql + ") AND type == [" + String.join(", ", validTypes) + "]";
 
