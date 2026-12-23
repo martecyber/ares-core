@@ -15,6 +15,8 @@ import jakarta.persistence.criteria.Predicate;
 import jakarta.persistence.criteria.Root;
 import org.springframework.data.jpa.domain.Specification;
 
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -108,6 +110,7 @@ public final class AqlGroupCountSupport {
         Root<T> root = cq.from(entityClass);
 
         Expression<?> groupExpr = resolveGroupExpression(field, root, cq, cb);
+        boolean dateOnly = groupExpr.getJavaType() == LocalDate.class;
         if (dateBucket != null) {
             if (field.type() != AqlFieldType.DATE) {
                 throw new AqlCompileException(
@@ -117,7 +120,15 @@ public final class AqlGroupCountSupport {
                 throw new AqlCompileException(
                     "Unknown date bucket '" + dateBucket + "' — expected one of " + String.join(", ", DATE_BUCKETS));
             }
-            groupExpr = cb.function("date_trunc", OffsetDateTime.class, cb.literal(dateBucket), groupExpr);
+            // Timestamps are cut in UTC, the zone the UI reads the labels in. date_trunc alone uses the session
+            // zone (the server's), so a bucket read as the day or month before. Hibernate only knows the
+            // two-argument form, hence the conversion on the way in and out. A DATE column has no zone: it
+            // comes back as a plain date, already right.
+            groupExpr = dateOnly
+                ? cb.function("date_trunc", OffsetDateTime.class, cb.literal(dateBucket), groupExpr)
+                : cb.function("timezone", OffsetDateTime.class, cb.literal("UTC"),
+                    cb.function("date_trunc", LocalDateTime.class, cb.literal(dateBucket),
+                        cb.function("timezone", LocalDateTime.class, cb.literal("UTC"), groupExpr)));
         }
 
         Expression<?> seriesExpr = null;
